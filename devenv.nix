@@ -42,16 +42,21 @@
       hash = "sha256-QSH+6gaAnrXU1vT7W/5C/dSSge1zrc/fqjpdbGYcbOQ=";
     };
     sourceRoot = "blaze-v${version}-x86_64-unknown-linux-gnu";
-    nativeBuildInputs = [pkgs.autoPatchelfHook];
+    nativeBuildInputs = [pkgs.autoPatchelfHook pkgs.makeWrapper];
     buildInputs = [pkgs.stdenv.cc.cc.lib pkgs.zlib];
     dontStrip = true;
+    # blaze downloads its own toolchain to ~/.blaze/toolchains at run time; its
+    # rust-lld needs libz.so.1, which NixOS has on no default path. The wrapper
+    # hands this zlib (same glibc as the interpreter blaze patches in) to the
+    # daemon and everything it starts.
     installPhase = ''
       runHook preInstall
       mkdir -p $out/bin $out/libexec/blaze
       for f in blaze blaze-engine blaze-proc-macro-srv blaze-rustc; do
         if [ -f "$f" ]; then
           install -m755 "$f" "$out/libexec/blaze/$f"
-          ln -s "../libexec/blaze/$f" "$out/bin/$f"
+          makeWrapper "$out/libexec/blaze/$f" "$out/bin/$f" \
+            --prefix LD_LIBRARY_PATH : "${pkgs.zlib}/lib"
         fi
       done
       [ -e $out/bin/blaze ] || { echo "no blaze binary in the release" >&2; exit 1; }
