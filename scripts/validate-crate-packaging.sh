@@ -80,6 +80,13 @@ declare -A LEVEL=(
     [id_effect_i18n]=5
     [id_effect_ai]=5
     [id_effect_admin]=5
+    # 0.14 (ADR 0010 Amendment 10): the Kafka, AMQP and NATS JetStream brokers implement
+    # id_effect_messaging's `MessageBroker` (level 3) and keep credentials in id_effect_config's
+    # `Secret` (level 2); at the last level like id_effect_redis, before id_effect_kit, which
+    # re-exports them.
+    [id_effect_kafka]=5
+    [id_effect_amqp]=5
+    [id_effect_nats]=5
 )
 
 # Publish order (levels ascending; within a level, dependencies first).
@@ -94,6 +101,7 @@ declare -a ORDER=(
     id_effect_jobs id_effect_mail id_effect_console id_effect_workflow
     id_effect_rpc
     id_effect_i18n id_effect_ai id_effect_admin
+    id_effect_kafka id_effect_amqp id_effect_nats
     id_effect_kit id_effect_tool
 )
 
