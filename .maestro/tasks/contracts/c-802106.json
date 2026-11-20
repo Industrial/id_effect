@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 2,
+  "id": "c-802106",
+  "taskId": "tsk-mwpgnlhz-6hx79j",
+  "repoRoot": ".",
+  "status": "locked",
+  "createdAt": "2026-11-20T20:58:18.931Z",
+  "lockedAt": "2026-11-20T20:58:18.931Z",
+  "intent": "e0-portability-audit-r2",
+  "scope": {
+    "filesExpected": [
+      "**/*"
+    ],
+    "filesForbidden": []
+  },
+  "doneWhen": [
+    {
+      "id": "dw-ac1a7d",
+      "text": "`scripts/portability-audit.sh` runs `cargo check -p <c> --target wasm32-unknown-unknown --no-default-features` per crate, plus `cargo tree -e normal --target wasm32-unknown-unknown`.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-691ca8",
+      "text": "It records the first blocking dependency or error for each crate.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-80bcbe",
+      "text": "`docs/PORTABILITY.md` classifies every crate as portable, portable-core + native feature, native-only, or build-time.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-59a399",
+      "text": "Each crate gets a module-level split proposal; the classification covers every workspace crate at v0.13.0 (35 under crates/).",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-933466",
+      "text": "Gate: the script exits 0 and writes its table; doc review.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-07deba",
+      "text": "Owns: scripts/portability-audit.sh, docs/PORTABILITY.md, .tmp/r131/** (scratch).",
+      "kind": "manual"
+    }
+  ],
+  "amendments": [],
+  "createdBy": "claude-r131",
+  "lockedBy": "claude-r131",
+  "configSnapshot": {
+    "strict": false,
+    "overlapPolicy": "annotate",
+    "rebaseFallback": "best-effort",
+    "staleReclaimContractPolicy": "inherit"
+  },
+  "riskClass": "low"
+}

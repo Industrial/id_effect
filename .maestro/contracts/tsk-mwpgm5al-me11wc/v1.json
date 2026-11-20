@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 2,
+  "id": "c-9dfe8c",
+  "taskId": "tsk-mwpgm5al-me11wc",
+  "repoRoot": ".",
+  "status": "locked",
+  "createdAt": "2026-11-20T20:56:57.463Z",
+  "lockedAt": "2026-11-20T20:56:57.463Z",
+  "intent": "Checkout reconcile (id_effect half): WIP ownership, release line, committer",
+  "scope": {
+    "filesExpected": [
+      "**/*"
+    ],
+    "filesForbidden": []
+  },
+  "doneWhen": [
+    {
+      "id": "dw-aa08a8",
+      "text": "The owner of the uncommitted 0.14 WIP is identified, and the WIP is committed by its owner or explicitly parked.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-bc8ccb",
+      "text": "A written agreement records which session commits to id_effect during the heimdall-platform mission.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-f3cb46",
+      "text": "Gate: `git status --porcelain` is clean, or the parked WIP is listed.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-6fa0d1",
+      "text": "Owns: none (coordination); outcome recorded as Maestro evidence.",
+      "kind": "manual"
+    }
+  ],
+  "amendments": [],
+  "createdBy": "claude-r131",
+  "lockedBy": "claude-r131",
+  "configSnapshot": {
+    "strict": false,
+    "overlapPolicy": "annotate",
+    "rebaseFallback": "best-effort",
+    "staleReclaimContractPolicy": "inherit"
+  },
+  "missionId": "pln-mwpglt7s-hw7xw7",
+  "riskClass": "high"
+}
