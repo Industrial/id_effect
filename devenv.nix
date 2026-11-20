@@ -8,7 +8,10 @@
     overlays = [inputs.rust-overlay.overlays.default];
   };
   # Same pin as CI's moon-ci and coverage jobs: the `ui` trybuild suite is gated to rustc 1.99.0.
-  rustStable = pkgsWithRust.rust-bin.stable."1.99.0".default;
+  # wasm32-unknown-unknown: 0.13.1 "Portable" checks the portable crates for the browser (ADR 0017).
+  rustStable = pkgsWithRust.rust-bin.stable."1.99.0".default.override {
+    targets = ["wasm32-unknown-unknown"];
+  };
 
   # Moon from GitHub releases (x86_64-linux). See https://moonrepo.dev/docs/install
   moon = pkgs.stdenv.mkDerivation {
@@ -179,7 +182,7 @@ in {
       "rustfmt"
       "llvm-tools"
     ];
-    targets = [];
+    targets = ["wasm32-unknown-unknown"];
   };
 
   scripts = {
