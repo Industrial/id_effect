@@ -4,9 +4,9 @@ slug: e2-core-runtime-split
 mode: heavy
 work_type: spec-slice
 risk_class: high
-version: 1
+version: 2
 acceptance_criteria:
-  - "Core has no tokio dependency (`cargo tree -p id_effect -e normal | grep -c tokio` = 0)."
+  - "The kernel crate is renamed `id_effect_core` and has no tokio dependency: `cargo tree -p id_effect_core -e normal | grep -c tokio` = 0, and the same for `-p id_effect --no-default-features`. `id_effect` becomes the facade of ADR 0017 §1 (re-exports core; default `tokio` feature installs `id_effect_tokio` on first use of `Runtime::global()`), so the 1,146 `block_on` call sites keep working unchanged on native (owner, ADR 0017 Q1, 2026-11-20)."
   - "`TokioExecutor` and the global runtime installer move to `id_effect_tokio`."
   - "`Instant` is abstracted."
   - "`block_on` stays available on native through `id_effect_tokio`; on wasm32 it is a typed `BlockOnUnsupported` defect."

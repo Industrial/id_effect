@@ -8,7 +8,7 @@ version: 1
 acceptance_criteria:
   - "CHANGELOG 0.13.1 and `docs/MIGRATING-0.13.1.md` list every moved path with a sed or `id-effect migrate` rule."
   - "The full CI matrix (native and portability) is green."
-  - "Tag `v0.13.1`; crates published where the release policy publishes (owner to confirm crates.io publication given the breaking patch)."
+  - "Tag `v0.13.1`; every published crate is published to crates.io (owner, ADR 0017 Q2); the CHANGELOG entry and the migration guide open with the warning that `cargo update` moves `^0.13` users onto this breaking release."
   - "The `test-id_effect-webapp` and Leptos recipes use browser Effects."
   - "Gate: CI release workflow (witnessed by CI)."
   - "Owns: CHANGELOG.md, docs/MIGRATING-0.13.1.md, Cargo.toml versions, recipes."
