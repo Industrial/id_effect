@@ -152,7 +152,9 @@ tasks:
       - 'Cargo.lock'
       - '**/*.rs'
     outputs:
-      - 'target/doc'
+      # Glob, not a path: ci-local.sh (and so the pre-commit hook) builds into
+      # target-ci-stable/, so a literal 'target/doc' fails with missing_outputs.
+      - 'target*/doc/**/*'
     options:
       cache: true
       outputStyle: buffer-only-failure
