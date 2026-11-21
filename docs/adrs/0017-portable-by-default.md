@@ -2,9 +2,10 @@
 
 ## Status
 
-**Accepted** by the owner 2026-11-20 (proposed the same day). Q1 facade, Q3, Q4 and Q5 as
-defaulted; **Q2 overturned: 0.13.1 is published to crates.io**, so §7's warning goes at the top of
-the 0.13.1 CHANGELOG entry and of `docs/MIGRATING-0.13.1.md`. Release 0.13.1 "Portable", leaf `e1-adr-portable`
+**Accepted** by the owner 2026-11-20 (proposed the same day). Q1 revised on 2026-11-21 to a
+native-only `tokio` feature with no rename (§1). Q3, Q4 and Q5 as defaulted. **Q2 overturned: 0.13.1
+is published to crates.io**, so §7's warning goes at the top of the 0.13.1 CHANGELOG entry and of
+`docs/MIGRATING-0.13.1.md`. Release 0.13.1 "Portable", leaf `e1-adr-portable`
 (`.maestro/specs/releases/0.13.1/e1-adr-portable.md`). The release is the id_effect half of the
 heimdall-platform mission, where it was planned as 0.15.0; the owner renamed it to 0.13.1 on
 2026-11-20. The number 0017 skips 0016, which `release/0.14.0` (ADR 0016, sweep and promote) already
@@ -60,43 +61,62 @@ unchanged on native moves the break to `Cargo.toml` lines.
 
 ## Decision
 
-### 1. Default runtime — a portable kernel, and a facade that keeps 0.13.0 behaviour
+### 1. Default runtime — tokio behind a native-only default feature
 
-- **The kernel crate is renamed `id_effect_core`.** It has no executor, no tokio and no rayon.
-  `Runtime::global()` returns the runtime installed in a process-wide slot
-  (`Runtime::install(Runtime) -> Result<(), AlreadyInstalled>`).
-  - **Nothing installed on native:** the first use is a defect, not a panic. `Effect::block_on`
-    returns `Exit::Failure(Cause::Die(NoRuntimeInstalled))`, and the message names
-    `id_effect_tokio::install()`.
-  - **On wasm32:** `block_on` and `try_block_on` are always the typed defect `BlockOnUnsupported`,
-    because a browser thread cannot park. `Runtime::run(..)` (the async edge) is the only edge there.
-- **`id_effect` stays the crate users depend on, and becomes a facade.**
-  - It re-exports `id_effect_core` in full, so every path stays `id_effect::…`.
-  - Its default feature `tokio` (on non-wasm targets only) depends on `id_effect_tokio`. That
-    installs the tokio runtime lazily on first use of `Runtime::global()`, exactly as at 0.13.0,
-    through a hook registered in core's slot.
-  - A native user with default features sees no change. A browser user writes
-    `id_effect = { version = "0.13.1", default-features = false }` plus `id_effect_wasm`, and calls
-    `id_effect_wasm::install()` at the edge.
-- **`id_effect_tokio` owns** `TokioExecutor` (moved from `runtime/tokio.rs`), `Runtime::new()` (the
-  tokio default runtime, today in core), `install()`, and the `run_main` edge.
+*Revised 2026-11-21 (owner, Q1 revisited). The first version renamed the kernel `id_effect_core` and
+made `id_effect` a facade that would install `id_effect_tokio` lazily. That cannot be built
+reliably: Rust has no life-before-main, so the facade gets no chance to register a runtime before
+`Effect::block_on` (a kernel method) runs. `linkme` and `inventory` registrations in a crate that
+nothing references can be dropped by the linker. And the kernel cannot depend on `id_effect_tokio`,
+which depends on the kernel. Lazy tokio therefore needs tokio code in the kernel behind a feature.
+Once that is so, the rename adds nothing, and it is dropped.*
+
+- **The crate keeps its name, `id_effect`.** tokio becomes an optional dependency declared only for
+  non-wasm targets, enabled by a new default feature `tokio`:
+
+  ```toml
+  [features]
+  default = ["tokio"]
+  tokio = ["dep:tokio"]
+
+  [target.'cfg(not(target_family = "wasm"))'.dependencies]
+  tokio = { version = "1.50", optional = true, features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }
+  ```
+
+  `TokioExecutor`, `Runtime::new()` (the tokio default runtime) and the lazy default behind
+  `Runtime::global()` compile under `cfg(all(feature = "tokio", not(target_family = "wasm")))`.
+  Because the dependency is target-gated, **default features are harmless on wasm32**: there the
+  feature enables nothing, and nothing has to set `default-features = false` just to compile for
+  the browser.
+- **`Runtime::global()`** returns the runtime installed in a process-wide slot
+  (`Runtime::install(Runtime) -> Result<(), AlreadyInstalled>`). If the slot is empty:
+  - **native with `tokio`:** it starts the default tokio runtime on first use, exactly as at 0.13.0;
+  - **native without `tokio`:** `Effect::block_on` returns
+    `Exit::Failure(Cause::Die(NoRuntimeInstalled))`, a defect and not a panic, and the message names
+    `id_effect_tokio::install()` and `Runtime::install`;
+  - **wasm32:** `block_on` and `try_block_on` are always the typed defect `BlockOnUnsupported`,
+    because a browser thread cannot park. `Runtime::run(..)` (the async edge) is the only edge there,
+    on the runtime that `id_effect_wasm::install()` puts in the slot.
+- **`id_effect_tokio`** keeps `TokioRuntime` (owned and ambient tokio runtimes, `run`, `fork`,
+  `spawn`, `block_on`), re-exports `TokioExecutor`, and adds `install()` and the `run_main` edge. It
+  depends on `id_effect` with the `tokio` feature.
 - **`#[id_effect::main]`.** No such macro exists at v0.13.0 (zero references). `run_main` is the
   edge. This ADR does not add the macro; see open question Q3.
 - **Migration for `Runtime::global` users:**
-  - `id_effect` with default features on native: nothing to change.
-  - `id_effect_core` directly, or `default-features = false`: call `id_effect_tokio::install()` (native)
-    or `id_effect_wasm::install()` (browser) before the first edge.
-  - Libraries: depend on `id_effect` with `default-features = false`, and never install a runtime. Only
-    the binary's edge chooses the executor.
+  - default features, on native or wasm32: nothing to change to compile. In the browser, call
+    `id_effect_wasm::install()` at the edge and use `Runtime::run(..)` instead of `block_on`.
+  - `default-features = false` on native: call `id_effect_tokio::install()`, or `Runtime::install`
+    with any executor, before the first edge.
+  - Libraries: depend on `id_effect` with `default-features = false`, so they don't force tokio on
+    binaries that pick another executor. Only the binary's edge chooses the executor.
 
-e2's first acceptance criterion becomes
-`cargo tree -p id_effect_core -e normal | grep -c tokio` = 0, plus the same with
-`-p id_effect --no-default-features`. The plan's literal `-p id_effect` cannot hold while the facade
-keeps 0.13.0 behaviour (Alternative A).
+e2's first acceptance criterion becomes: `cargo tree -p id_effect -e normal --no-default-features`
+and `cargo tree -p id_effect -e normal --target wasm32-unknown-unknown` (default features) both
+contain no tokio.
 
 ### 2. Clock
 
-- **Type.** `id_effect_core::time::Instant` is a newtype over `web_time::Instant`: `std` on native,
+- **Type.** `id_effect::time::Instant` is a newtype over `web_time::Instant`: `std` on native,
   `performance.now()` on wasm32. `Executor::now()` returns it. Every `std::time::Instant` in core (21
   files) is replaced. A dylint lint (`id_effect_lint`, `disallowed_types` in `clippy.toml`) bans
   `std::time::Instant` in portable crates, so the replacement cannot drift.
@@ -146,8 +166,8 @@ keeps 0.13.0 behaviour (Alternative A).
 
 | New crate | From | Class | Facade that keeps 0.13.0 paths |
 |-----------|------|-------|--------------------------------|
-| `id_effect_core` | `id_effect` (kernel) | portable | `id_effect` re-exports it; default `tokio` feature |
-| `id_effect_tokio` (extended) | `runtime/tokio.rs`, `Runtime::new`, `run_main` | native | `id_effect` feature `tokio` |
+| `id_effect` (kept, not renamed) | — | portable | default feature `tokio` (native-only dependency) keeps the lazy tokio runtime |
+| `id_effect_tokio` (extended) | `install()`, `run_main`; re-exports `TokioExecutor` | native | — |
 | `id_effect_wasm` | new | portable (wasm32) | — |
 | `id_effect_compute` | `id_effect/src/compute/` | native | `id_effect` feature `compute` (off by default from 0.13.1) |
 | `id_effect_rpc_core` | `id_effect_rpc` portable modules | portable | `id_effect_rpc` re-exports it |
@@ -166,8 +186,9 @@ behaviour needs it. A sibling crate is used only where the native part brings a 
 - **The version is a patch, but the change breaks.** 0.13.1 is a breaking release under a patch
   number, by owner decision. Cargo treats `0.13.1` as compatible with `^0.13`, so `cargo update`
   moves 0.13.0 users onto it.
-- **The facade is the mitigation.** With default features on native, `id_effect`, `id_effect_rpc`
-  and `id_effect_platform` keep every 0.13.0 path. The breaks that remain are:
+- **Default features and facades are the mitigation.** With default features on native, `id_effect`
+  behaves as at 0.13.0, and the `id_effect_rpc` and `id_effect_platform` facades keep every 0.13.0
+  path. The breaks that remain are:
   1. `compute` is off by default (`par`, `parallelism` and the compute fabric need `features =
      ["compute"]`);
   2. `Executor::now()` returns `id_effect::time::Instant`, not `std::time::Instant`;
@@ -185,24 +206,30 @@ behaviour needs it. A sibling crate is used only where the native part brings a 
 - **Native users.** Users who keep default features see no source change. Libraries should switch to
   `default-features = false` so they stop forcing tokio and rayon on their users. The id_effect
   satellites do this in e5.
-- **Tests.** The 1,146 `block_on` call sites keep working on native, because the facade installs
-  tokio. Tests that use `id_effect_core` directly install explicitly. The executor-agnostic
-  conformance suite (e4) runs under both executors.
-- **Two kernel crate names.** `id_effect_core` is new on crates.io. Docs and the book keep teaching
-  `id_effect`.
+- **Tests.** The 1,146 `block_on` call sites keep working on native, because the default `tokio`
+  feature keeps the lazy runtime. Tests built with `default-features = false` install explicitly.
+  The executor-agnostic conformance suite (e4) runs under both executors.
+- **One kernel crate.** No new kernel name on crates.io. The tokio executor stays in the kernel's
+  source tree, behind a feature, which the original plan wanted moved out entirely; the
+  `cfg(all(feature = "tokio", not(target_family = "wasm")))` boundary and e9's portability job keep
+  it out of every wasm build.
 - **CI.** CI gains a wasm32 matrix (e9) and headless browser runs (e4, e8), which are slower.
 
 ## Alternatives considered
 
-- **A. Literal plan: `id_effect` itself has no tokio, and no facade.** Every binary, test and example
-  calls `id_effect_tokio::install()`, or the first `block_on` is a `NoRuntimeInstalled` defect. That
-  touches up to 447 files in 34 crates for no gain to native users, and breaks every downstream
-  test suite at `cargo update` (0.13.1 is semver-compatible). Rejected by default; this is open
-  question Q1.
-- **B. A `wasm` feature on `id_effect` instead of a crate split.** It is additive, but tokio would
-  still be in the dependency graph behind `cfg`, and portability would rest on feature hygiene in
-  every satellite. The audit shows that hygiene already fails (33/34 satellites take default
-  features). Rejected.
+- **A. Literal plan: `id_effect` has no tokio at all, and no lazy runtime.** Every binary, test and
+  example calls `id_effect_tokio::install()`, or the first `block_on` is a `NoRuntimeInstalled`
+  defect. That touches up to 447 files in 34 crates for no gain to native users, and breaks every
+  downstream test suite at `cargo update` (0.13.1 is semver-compatible). Rejected (Q1).
+- **B. Rename the kernel to `id_effect_core` and make `id_effect` a facade** (the first version of §1,
+  accepted on 2026-11-20 and revised on 2026-11-21). The facade cannot install tokio lazily without
+  tokio code in the kernel: there is no life-before-main, link-time registries (`linkme`,
+  `inventory`) can lose entries from unreferenced crates, and the kernel cannot depend on
+  `id_effect_tokio`. With a kernel feature required anyway, the rename only adds a crate. Rejected.
+- **B′. A plain `tokio` feature without the target gate.** On wasm32, default features would then
+  fail to compile in tokio, and portability would rest on every satellite setting
+  `default-features = false`. The audit shows that hygiene already fails (33/34 satellites take
+  default features). The target-gated dependency of §1 makes the default harmless instead. Rejected.
 - **C. `!Send` effects on wasm.** That would need a parallel `Effect` type or `unsafe impl Send`.
   `spawn_local` on a single-threaded target makes `Send` free. Rejected.
 - **D. `wasm32-wasip2` instead of the browser.** It is a separate target, and its sockets would
@@ -213,7 +240,7 @@ behaviour needs it. A sibling crate is used only where the native part brings a 
 
 | # | Question | Answer |
 |---|----------|--------|
-| Q1 | Facade (`id_effect` re-exports `id_effect_core`, default `tokio`) or literal plan (Alternative A)? | **Facade** (the default). e2's AC1 is measured on `id_effect_core`, and on `id_effect --no-default-features`. |
+| Q1 | How does the kernel lose tokio while 0.13.0's lazy `block_on` keeps working? | 2026-11-20: facade. **Revised 2026-11-21: a native-only default feature `tokio` on `id_effect`, with no rename** (§1; the facade is Alternative B). e2's AC1 is measured with `--no-default-features` and on the wasm32 tree. |
 | Q2 | Publish a breaking 0.13.1 to crates.io, or only tag it for git consumers (heimdall pins the tag)? | **Publish to crates.io** (default overturned). `cargo update` moves `^0.13` users onto 0.13.1, so the CHANGELOG and the migration guide lead with that warning. |
 | Q3 | Add a `#[id_effect::main]` attribute macro? | No. `run_main` stays the edge; the macro is a later additive change. |
 | Q4 | Browser tests without a JS toolchain (L12): `wasm-bindgen-test-runner` with `chromedriver`/`geckodriver` from devenv, with no npm and no `package.json`. Does that satisfy L12? | Yes. e8's twin of `tests/browser.rs` is Rust-only. |

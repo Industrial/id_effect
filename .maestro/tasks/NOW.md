@@ -1,18 +1,10 @@
 # NOW
-Updated: 2026-11-20T20:58:19.046Z
+Updated: 2026-11-21T04:27:55.210Z
 
-## In flight (2)
-### tsk-mwpgm5al-me11wc . Checkout reconcile (id_effect half): WIP ownership, release line, committer
-State: claimed
-Owner: claude-r131 (claimed 1m ago)
-Mission: pln-mwpglt7s-hw7xw7
+## In flight (0)
+None.
 
-### tsk-mwpgnlhz-6hx79j . e0-portability-audit-r2
-State: claimed
-Owner: claude-r131 (claimed 0s ago)
-
-
-## Ready to pick up (56)
+## Ready to pick up (55)
 ### tsk-mvhf59ri-gcmaue . W0: ADR 0015 Breadth batteries + PLAN-OF-PLANS restatement
 Mission: pln-mvhf4op9-yl99n0
 Spec: .maestro/specs/releases/0.13/r13-t0-adr0015.md
@@ -33,7 +25,7 @@ Spec: .maestro/specs/releases/0.13/r13-f-any-env.md
 Mission: pln-mvhf4op9-yl99n0
 Spec: .maestro/specs/releases/0.13/r13-e9-5-views.md
 
-(and 51 more)
+(and 50 more)
 
 
 ## Ready to ship (0)
