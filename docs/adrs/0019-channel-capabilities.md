@@ -17,8 +17,8 @@ capability and supplies the attested identities that capabilities are bound to. 
 
 Owner decisions already taken, and not re-asked here: Cap'n Proto / OCapN semantics over
 `id_effect_rpc`; no reachability by pid alone; pass capabilities, not names (the issue text of
-#188); RPC is the first-party call surface (ADR 0014, L15); no live migration, and DICE identities
-with no fleet CA (ADR 0018).
+#188); RPC is the first-party call surface (ADR 0014, L15); no live migration for now (a revisable
+choice), DICE identities with no fleet CA, and declarative placement (ADR 0018).
 
 ## Context
 
