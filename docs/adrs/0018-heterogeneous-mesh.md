@@ -13,16 +13,22 @@ then every 0.15 leaf that cites it cites it as Proposed. It amends [ADR 0009](00
 
 Owner decisions already taken, and not re-asked here:
 
-- **No live migration** (2026-11-27, comment on #187). Compartments are crash-only, and state is
-  handed over by contract, fleet-wide. §9 records this as a non-goal and defines the hand-off
-  contract.
+- **No live migration, for now** (2026-11-27, comment on #187). Compartments are crash-only, and
+  state is handed over by contract, fleet-wide. This is the current choice, not a fixed rule: it is
+  revisable if a technically superior option is found (owner, 2026-11-28). §9 defines the
+  hand-off contract.
 - **Identity is pure DICE chains rooted in each host's TPM, with no fleet CA** (2026-11-27,
   nixos-dotfiles#419, "Owner decisions, round 2", item 2). Each host's attestation root is pinned
   in the operator's trust registry (in the fleet, `common/fleet.nix`, reviewed like
   `operatorKey`). Revocation means removing the root and letting the short certificate lifetimes
   run out.
-- **VPS is out of scope** (same comment, item 3; nixos-dotfiles#429 closed as not planned). This
-  ADR has no confidential-VM tiers, no remote attestation verifier and no VPS admission.
+- **Hardware is hardware** (owner, 2026-11-28). Every machine is a host, described by its hardware
+  facts (TPM, CPU security features such as SEV-SNP, TDX or CCA) in the trust registry, whoever
+  owns it. There is no separate class of host.
+- **Placement is declarative** (owner, 2026-11-28). Which host runs which compartment is an output
+  of the checked system description, decided at build time. The mesh has no runtime scheduler.
+- **Scale.** The design must work unchanged from a single home setup to an organisation with many
+  data centres.
 
 The design comes from the compartments research (nixos-dotfiles `docs/research/compartments/`,
 reports 03 "prior art and policy" and 04 "build, attestation and mesh", §4). The open questions
@@ -194,8 +200,8 @@ pub enum TrustTier { Dev, Software, Attested }   // ordered: Dev < Software < At
   that chains under it may claim, so a software root cannot issue `Attested` leaves.
 - Every bootstrap and live capability carries a `min_tier` caveat (ADR 0019 §3). A holder below it
   is refused at the handshake, at a handoff and at every call.
-- The enum is `#[non_exhaustive]`, so a future ADR can add confidential-VM tiers if VPS comes
-  back. This ADR adds none.
+- The enum is `#[non_exhaustive]`, so a later ADR can add tiers for further hardware evidence
+  (SEV-SNP, TDX, CCA) as hosts with those features join. This ADR adds none.
 
 ### 7. Membership and topology
 
@@ -246,13 +252,15 @@ Out of scope:
 - physical attacks on a host, and TPM extraction;
 - micro-architectural side channels between compartments (a per-pair decision in the system
   description, report 03 §3.2, lesson 6);
-- VPS and confidential VMs;
+- evidence from CPU security features (SEV-SNP, TDX, CCA), which follows with `id_effect_attest`
+  (#200);
 - information-flow labels (later);
 - denial of service by a host against its own compartments.
 
-### 9. No live migration: crash-only with a hand-off contract
+### 9. No live migration (current choice): crash-only with a hand-off contract
 
-**Live migration is a non-goal** (owner decision). No VM memory snapshot, restore or transfer is
+**Live migration is not offered** (owner choice 2026-11-27, revisable if a technically superior
+option is found, owner 2026-11-28). No VM memory snapshot, restore or transfer is
 offered between hosts. A compartment is crash-only: it can be killed at any instant, and its
 replacement starts from durable state. To move a compartment, the supervisor stops one instance
 and starts another, possibly on another host and possibly from a newer image.
@@ -330,12 +338,14 @@ rules with less ceremony:
   with the same image digest only. It records itself, and the prod posture refuses it unless the
   operator accepts it.
 
-### 11. VPS: out of scope
+### 11. Placement is declarative
 
-This ADR has no confidential-VM tiers, no SEV-SNP or TDX evidence, no attestation verifier
-compartment, no elastic VPS pool and no k-of-n result acceptance. `TrustTier` is
-`#[non_exhaustive]` so that a later ADR can add them. Placement constraints by tier
-([#201](https://github.com/Industrial/id_effect/issues/201)) follow in 0.16, for local hosts only.
+The system description says which host runs each compartment. The mesh never decides placement at
+runtime: a host manager boots only the compartments the checked description places on its host
+(E6), and moving a compartment means a new description. Placement constraints by trust tier, data
+label, hardware feature and pinning ([#201](https://github.com/Industrial/id_effect/issues/201))
+follow in 0.16, as checks on that description. The same model holds for one host at home and for
+many hosts across data centres; only the description grows.
 
 ## Enforcement points
 
@@ -415,13 +425,14 @@ Negative:
 
 - **Keep the cookie and add per-node certificates.** Rejected: the cookie would still admit any
   holder as any identity, so a compromised leaf could still join as anything.
-- **A fleet CA in an attestation compartment.** Rejected by the owner. With VPS gone, its main
-  benefit (admitting VPS nodes) is gone too, and it would be one high-value target in the TCB.
+- **A fleet CA in an attestation compartment.** Rejected by the owner. It would be one high-value
+  target in the TCB, and the fleet's trust registry (`common/fleet.nix`) already pins each host's
+  root.
 - **A vTPM (swtpm) per compartment.** Rejected as the default: it puts a large C process per VM in
   the host TCB, where DICE needs a few hundred lines of KDF and signing. It stays an option for
   foreign software that needs TPM APIs, outside id_effect.
-- **Live migration (cloud-hypervisor snapshot and restore across hosts).** Rejected by the owner.
-  It would also keep identity keys in RAM across hosts, which defeats host binding, and the
+- **Live migration (cloud-hypervisor snapshot and restore across hosts).** Not chosen for now
+  (owner, 2026-11-27; revisable on technical merit). As designed today it would also keep identity keys in RAM across hosts, which defeats host binding, and the
   cloud-hypervisor migration channel is unencrypted.
 - **Purely static wiring, with no runtime capability passing.** Rejected: it cannot express "the
   file picker hands the editor one file", or the hand-off itself. ADR 0019 keeps static roots and
