@@ -1,9 +1,9 @@
-//! The recipe end to end, on a real loopback listener: the Leptos page rendered by the id_effect
+//! The recipe end to end, on a real loopback listener: the Dioxus page rendered by the id_effect
 //! host with data fetched through the generated `NotesClient`, the secure stack around it, and
 //! the guarded `Notes` procedures called by that client directly.
 //!
-//! `leptos_recipe_serves_built_bundle` checks the real wasm bundle (`scripts/build-site.sh`); it
-//! is skipped when the bundle is absent unless `LEPTOS_SSR_REQUIRE_SITE=1` (CI), which turns a
+//! `dioxus_recipe_serves_built_bundle` checks the real wasm bundle (`scripts/build-site.sh`); it
+//! is skipped when the bundle is absent unless `DIOXUS_RECIPE_REQUIRE_SITE=1` (CI), which turns a
 //! missing bundle into a failure.
 
 use std::net::SocketAddr;
@@ -11,6 +11,11 @@ use std::path::{Path, PathBuf};
 
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
+use dioxus_recipe::app::NOTES_UNAVAILABLE;
+use dioxus_recipe::rpc::{
+  MAX_TITLE, NewNote, NoteError, NoteStore, NotesService, SERVICE_TOKEN_POLICY,
+};
+use dioxus_recipe::server::{self, NotesApi, RecipeConfig};
 use http_body_util::BodyExt;
 use id_effect::{Effect, HNil};
 use id_effect_axum::{ConnectionLimits, run_with_env, serve_listener};
@@ -19,27 +24,22 @@ use id_effect_platform::http::{HttpClientConfig, HttpClientService, ReqwestHttpC
 use id_effect_rpc::RpcClient;
 use id_effect_rpc::contract::ProcedureAccess;
 use id_effect_rpc::service::{HttpTransport, RpcCallError, TransportError};
-use leptos_ssr::app::NOTES_UNAVAILABLE;
-use leptos_ssr::rpc::{
-  MAX_TITLE, NewNote, NoteError, NoteStore, NotesService, SERVICE_TOKEN_POLICY,
-};
-use leptos_ssr::server::{self, NotesApi, RecipeConfig};
 use tower::ServiceExt;
 
 const TOKEN: &str = "recipe-test-service-token";
 
 /// A site root with a stand-in bundle (the real one is checked by
-/// `leptos_recipe_serves_built_bundle`).
+/// `dioxus_recipe_serves_built_bundle`).
 fn stub_site() -> PathBuf {
   let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("stub-site");
   let pkg = root.join(server::PKG_DIR);
   std::fs::create_dir_all(&pkg).expect("stub site");
   std::fs::write(
-    pkg.join("leptos_ssr.js"),
+    pkg.join("dioxus_recipe.js"),
     "export default async function init() {}\nexport function hydrate() {}\n",
   )
   .expect("stub js");
-  std::fs::write(pkg.join("leptos_ssr_bg.wasm"), b"\0asm\x01\0\0\0").expect("stub wasm");
+  std::fs::write(pkg.join("dioxus_recipe_bg.wasm"), b"\0asm\x01\0\0\0").expect("stub wasm");
   root
 }
 
@@ -101,6 +101,20 @@ fn csp_nonce(csp: &str) -> String {
   csp[start..start + len].to_owned()
 }
 
+/// `page` without HTML comments: Dioxus pre-renders text nodes between `<!--node-id…-->` and
+/// `<!--#-->` markers for hydration.
+fn visible(page: &str) -> String {
+  let mut out = String::with_capacity(page.len());
+  let mut rest = page;
+  while let Some(start) = rest.find("<!--") {
+    out.push_str(&rest[..start]);
+    let end = rest[start..].find("-->").expect("comment end");
+    rest = &rest[start + end + "-->".len()..];
+  }
+  out.push_str(rest);
+  out
+}
+
 /// Every `<script …>` start tag of `page`.
 fn script_tags(page: &str) -> Vec<&str> {
   page
@@ -125,7 +139,7 @@ where
 }
 
 /// The generated client of the host at `addr`, sending `token` (or nothing).
-fn client(addr: SocketAddr, token: Option<&str>) -> leptos_ssr::rpc::NotesClient<HttpTransport> {
+fn client(addr: SocketAddr, token: Option<&str>) -> dioxus_recipe::rpc::NotesClient<HttpTransport> {
   let config = HttpClientConfig::default().allow_hosts(["127.0.0.1"]);
   let transport = HttpTransport::new(
     RpcClient::new(server::local_url(addr)),
@@ -141,24 +155,24 @@ fn client(addr: SocketAddr, token: Option<&str>) -> leptos_ssr::rpc::NotesClient
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn leptos_recipe_ssr_renders() {
+async fn dioxus_recipe_ssr_renders() {
   let store = NoteStore::with_titles(["First note", "<script>alert(1)</script>"]);
   let host = start(store, stub_site()).await;
 
-  // The document, rendered by Leptos on the id_effect host.
+  // The document, rendered by Dioxus on the id_effect host.
   let (status, headers, page) = get(&host.app, "/").await;
   assert_eq!(status, StatusCode::OK, "{page}");
   assert!(header(&headers, header::CONTENT_TYPE).starts_with("text/html"));
   assert!(page.starts_with("<!DOCTYPE html>"), "{page}");
   assert!(
-    page.contains("<title>Notes — id_effect + Leptos</title>"),
+    page.contains("<title>Notes — id_effect + Dioxus</title>"),
     "{page}"
   );
 
   // The data came through the RPC call made while rendering; untrusted text is escaped.
-  assert!(page.contains(">First note</li>"), "{page}");
+  assert!(visible(&page).contains(">First note</li>"), "{page}");
   assert!(
-    page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+    page.contains("&#60;script&#62;alert(1)&#60;/script&#62;"),
     "{page}"
   );
   assert!(!page.contains("<script>alert(1)"), "{page}");
@@ -166,11 +180,18 @@ async fn leptos_recipe_ssr_renders() {
   // The counter, server-rendered at zero (it counts once hydrated).
   assert!(page.contains("id=\"counter\""), "{page}");
 
-  // Hydration: the bundle is referenced, and the resolved resource travels in the page for the
+  // Hydration: the module script loads the bundle, the app is pre-rendered for hydration (node
+  // ids), and the resolved `use_server_future` travels in the page's hydration data for the
   // browser build to pick up instead of calling the service itself.
-  assert!(page.contains("/pkg/leptos_ssr.js"), "{page}");
-  assert!(page.contains("/pkg/leptos_ssr_bg.wasm"), "{page}");
-  assert!(page.contains("__RESOLVED_RESOURCES"), "{page}");
+  assert!(page.contains("/pkg/dioxus_recipe.js"), "{page}");
+  assert!(page.contains("/pkg/dioxus_recipe_bg.wasm"), "{page}");
+  assert!(page.contains("<script type=\"module\""), "{page}");
+  assert!(page.contains("<div id=\"main\""), "{page}");
+  assert!(page.contains("data-node-hydration"), "{page}");
+  assert!(
+    page.contains("window.initial_dioxus_hydration_data=\""),
+    "{page}"
+  );
   assert!(page.contains("First note"), "{page}");
 
   // The 0.11 secure stack: a nonce CSP (plus wasm compilation), every inline script carrying
@@ -209,10 +230,10 @@ async fn leptos_recipe_ssr_renders() {
   );
 
   // The bundle and the stylesheet are public routes; nothing else is served.
-  let (status, headers, _) = get(&host.app, "/pkg/leptos_ssr_bg.wasm").await;
+  let (status, headers, _) = get(&host.app, "/pkg/dioxus_recipe_bg.wasm").await;
   assert_eq!(status, StatusCode::OK);
   assert_eq!(header(&headers, header::CONTENT_TYPE), "application/wasm");
-  let (status, headers, js) = get(&host.app, "/pkg/leptos_ssr.js").await;
+  let (status, headers, js) = get(&host.app, "/pkg/dioxus_recipe.js").await;
   assert_eq!(status, StatusCode::OK);
   assert!(header(&headers, header::CONTENT_TYPE).contains("javascript"));
   assert!(js.contains("hydrate"));
@@ -259,7 +280,7 @@ async fn leptos_recipe_ssr_renders() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn leptos_recipe_calls_rpc() {
+async fn dioxus_recipe_calls_rpc() {
   let host = start(NoteStore::with_titles(["seed"]), stub_site()).await;
 
   // The generated client, with the service token: both procedures.
@@ -291,8 +312,11 @@ async fn leptos_recipe_calls_rpc() {
   // The page renders what the service now holds: its data comes through the same client.
   let (status, _, page) = get(&host.app, "/").await;
   assert_eq!(status, StatusCode::OK, "{page}");
-  assert!(page.contains(">seed</li>"), "{page}");
-  assert!(page.contains(">added through NotesClient</li>"), "{page}");
+  assert!(visible(&page).contains(">seed</li>"), "{page}");
+  assert!(
+    visible(&page).contains(">added through NotesClient</li>"),
+    "{page}"
+  );
 
   // Refused before any procedure runs: a wrong token by the `ServiceToken` guard (401); no
   // token at all already by CSRF (403), since only bearer calls skip the CSRF check.
@@ -338,21 +362,21 @@ async fn leptos_recipe_calls_rpc() {
   let (status, _, page) = get(&impostor, "/").await;
   assert_eq!(status, StatusCode::OK, "{page}");
   assert!(page.contains(NOTES_UNAVAILABLE), "{page}");
-  assert!(!page.contains(">seed</li>"), "{page}");
+  assert!(!visible(&page).contains(">seed</li>"), "{page}");
 }
 
-/// The bundle `scripts/build-site.sh` wrote (`LEPTOS_SSR_SITE_ROOT`, default `target/site`).
+/// The bundle `scripts/build-site.sh` wrote (`DIOXUS_RECIPE_SITE_ROOT`, default `target/site`).
 fn built_site() -> PathBuf {
-  std::env::var_os("LEPTOS_SSR_SITE_ROOT")
+  std::env::var_os("DIOXUS_RECIPE_SITE_ROOT")
     .map(PathBuf::from)
     .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/site"))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn leptos_recipe_serves_built_bundle() {
+async fn dioxus_recipe_serves_built_bundle() {
   let site = built_site();
-  let js_path = site.join("pkg/leptos_ssr.js");
-  let required = std::env::var("LEPTOS_SSR_REQUIRE_SITE").is_ok_and(|v| v == "1");
+  let js_path = site.join("pkg/dioxus_recipe.js");
+  let required = std::env::var("DIOXUS_RECIPE_REQUIRE_SITE").is_ok_and(|v| v == "1");
   if !js_path.is_file() {
     assert!(
       !required,
@@ -360,7 +384,7 @@ async fn leptos_recipe_serves_built_bundle() {
       site.display()
     );
     eprintln!(
-      "SKIP leptos_recipe_serves_built_bundle: no bundle at {}",
+      "SKIP dioxus_recipe_serves_built_bundle: no bundle at {}",
       site.display()
     );
     return;
@@ -369,11 +393,11 @@ async fn leptos_recipe_serves_built_bundle() {
 
   // wasm-bindgen's ES module exports `hydrate` (the `#[wasm_bindgen]` entry point) and the
   // module is real WebAssembly, both served from this origin with their media types.
-  let (status, headers, js) = get(&host.app, "/pkg/leptos_ssr.js").await;
+  let (status, headers, js) = get(&host.app, "/pkg/dioxus_recipe.js").await;
   assert_eq!(status, StatusCode::OK);
   assert!(header(&headers, header::CONTENT_TYPE).contains("javascript"));
   assert!(js.contains("export function hydrate"), "{js}");
-  let request = Request::get("/pkg/leptos_ssr_bg.wasm")
+  let request = Request::get("/pkg/dioxus_recipe_bg.wasm")
     .body(Body::empty())
     .expect("request");
   let (status, headers, wasm) = send(&host.app, request).await;
@@ -382,18 +406,18 @@ async fn leptos_recipe_serves_built_bundle() {
   assert!(wasm.starts_with(b"\0asm"), "not a wasm module");
   assert_eq!(
     wasm.len() as u64,
-    std::fs::metadata(site.join("pkg/leptos_ssr_bg.wasm"))
+    std::fs::metadata(site.join("pkg/dioxus_recipe_bg.wasm"))
       .expect("wasm file")
       .len()
   );
 
-  // The page points the hydration script at exactly these files.
+  // The page points the module script at exactly these files.
   let (_, _, page) = get(&host.app, "/").await;
-  assert!(page.contains("\"leptos_ssr\""), "{page}");
-  assert!(page.contains("\"leptos_ssr_bg\""), "{page}");
+  assert!(page.contains("\"/pkg/dioxus_recipe.js\""), "{page}");
+  assert!(page.contains("\"/pkg/dioxus_recipe_bg.wasm\""), "{page}");
 }
 
-/// Set to `1` to run `leptos_recipe_hydrates_in_browser` (Chromium on `PATH` and the built
+/// Set to `1` to run `dioxus_recipe_hydrates_in_browser` (Chromium on `PATH` and the built
 /// bundle required; a missing one fails the test instead of skipping it).
 const REQUIRE_BROWSER: &str = "ID_EFFECT_REQUIRE_BROWSER";
 
@@ -412,18 +436,18 @@ fn clicks(text: &str) -> u32 {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn leptos_recipe_hydrates_in_browser() {
+async fn dioxus_recipe_hydrates_in_browser() {
   use std::time::{Duration, Instant};
 
   use headless_chrome::{Browser, LaunchOptions};
 
   if std::env::var(REQUIRE_BROWSER).as_deref() != Ok("1") {
-    eprintln!("SKIP leptos_recipe_hydrates_in_browser: set {REQUIRE_BROWSER}=1 (Chromium on PATH)");
+    eprintln!("SKIP dioxus_recipe_hydrates_in_browser: set {REQUIRE_BROWSER}=1 (Chromium on PATH)");
     return;
   }
   let site = built_site();
   assert!(
-    site.join("pkg/leptos_ssr_bg.wasm").is_file(),
+    site.join("pkg/dioxus_recipe_bg.wasm").is_file(),
     "no bundle at {}: run scripts/build-site.sh",
     site.display()
   );
@@ -474,7 +498,7 @@ async fn leptos_recipe_hydrates_in_browser() {
   assert_eq!(after, before + 1);
   assert_eq!(
     notes,
-    "Rendered by Leptos on the id_effect host|Loaded through the generated NotesClient|\
+    "Rendered by Dioxus on the id_effect host|Loaded through the generated NotesClient|\
      Hydrated in the browser by the wasm build"
   );
 }

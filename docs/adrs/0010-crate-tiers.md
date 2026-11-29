@@ -319,8 +319,8 @@ with this amendment, this amendment wins.
   components, htmx helpers, layouts, form helpers); no tier change.
 - **`examples/reference/pipeline` is tier `example`** and `publish = false`: the 0.13 reference app
   (a multi-tenant document-intake pipeline and its back office). It depends on `id_effect_kit`
-  only, like the Ledger and the Relay. `examples/recipes/` (the Leptos SSR recipe) is outside the
-  root workspace, like `labs/`, with its own CI job.
+  only, like the Ledger and the Relay. `examples/recipes/` (the Dioxus SSR recipe, issue #237) is
+  outside the root workspace, like `labs/`, with its own CI job.
 - They publish in dependency order (`scripts/validate-crate-packaging.sh --print-order`), all at
   the last level after `id_effect_rpc` and before `id_effect_kit` and `id_effect_tool`:
   `id_effect_i18n` after `id_effect` and `id_effect_axum`; `id_effect_ai` after

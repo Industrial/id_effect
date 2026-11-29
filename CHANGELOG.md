@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The UI recipe is Dioxus** (issue #237; owner decision 2026-11-28; ADR 0012 Amendment 1 for
+  L7, ADR 0015 Amendment 1 for D4). `examples/recipes/dioxus-ssr` (Dioxus `=0.7.10`) renders the
+  page on the id_effect axum host and hydrates it in the browser: a typed `.public()` page route,
+  `Notes` procedures guarded by a service token, page data through the `#[rpc::service]`-generated
+  `NotesClient` (no Dioxus server functions), `SecurityLayer::recommended` with a nonce CSP on
+  every script and no `dangerous_*` opt-out. Built with the `wasm32-unknown-unknown` target and
+  `wasm-bindgen-cli =0.2.129` only: no npm, no `node_modules`, no `dx`. Tests
+  `dioxus_recipe_ssr_renders`, `dioxus_recipe_calls_rpc`, `dioxus_recipe_serves_built_bundle` and
+  `dioxus_recipe_hydrates_in_browser` (headless Chrome); CI job `recipe-dioxus` (not yet in
+  `ci-pass`, which it joins after two green runs); book chapter part 6 "Dioxus recipe".
+
+### Removed
+
+- The 0.13 Leptos recipe (`examples/recipes/leptos-ssr`), its CI job `recipe-leptos` and its book
+  chapter `part6/ch29-11-leptos-recipe.md`, replaced by the Dioxus recipe above. **Rollback:**
+  the Leptos recipe at its last commit on `main`, `95c62a25`
+  (`git checkout 95c62a25 -- examples/recipes/leptos-ssr crates/id_effect/book/src/part6/ch29-11-leptos-recipe.md`,
+  plus its `recipe-leptos` job from that commit's `.github/workflows/ci.yml`). Its `Cargo.lock`
+  predates #235's `cookie` bump, so refresh it with `cargo check` (without `--locked`) first.
+
 ## 0.13.0 — 2026-10-25 — Breadth
 
 The batteries a business application expects (ADR 0015, accepted 2026-10-21): ORM relations,
