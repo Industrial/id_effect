@@ -7,7 +7,8 @@ Accepted (2026-10-15). Mission `pln-mv9xenpd-d2lpkn` (roadmap bootstrap), leaf
 statement and its Rule 4. ADR 0010's tiers, Rules 1–3 and 5, and Amendments 1–3 stay
 in force. The plan this ADR makes legal is
 [`PLAN-OF-PLANS.md`](../../.maestro/specs/roadmap/PLAN-OF-PLANS.md); the numbers come from
-the scorecard ([`docs/scorecard/METHOD.md`](../scorecard/METHOD.md)).
+the scorecard ([`docs/scorecard/METHOD.md`](../scorecard/METHOD.md)). Locked decision L7 is amended by
+[ADR 0021](0021-dioxus-ui-recipe.md) (2026-11-29): Dioxus replaces Leptos as the UI recipe.
 
 ## Context
 
@@ -55,7 +56,7 @@ Copied from PLAN-OF-PLANS §3.1. They change only by ADR.
 | L4 | **Reference apps are the consumers.** `examples/reference/{ledger,relay,pipeline}` are CI-tested apps. They count as the "real consumer" for labs → platform promotion and for the ≥ 90 cap. | ADR 0010 Rule 2 (promotion needs a real consumer) blocked promotion; ADR 0012 amends Rule 4 (labs) so a reference app satisfies it. |
 | L5 | **The scorecard is the release KPI.** Each release ships `docs/scorecard/results/<ver>.json` and `REPORT-<ver>.md`. Missing an index target by more than 1.0 requires a written carry-over. | The user's request: prove progress with numbers. |
 | L6 | **Postgres first, then SQLite, then MySQL.** Jobs, sessions, outbox and workflows default to Postgres, with SQLite for dev and tests. | One excellent path beats three mediocre ones. |
-| L7 | **UI: integrate, do not build.** Ship HTMX+maud and Leptos recipes and an admin generator. No in-house frontend framework (`web.ui` target 40). | Next.js and Phoenix own this; Rust UI frameworks exist. |
+| L7 | **UI: integrate, do not build.** Ship HTMX+maud and Dioxus recipes and an admin generator (Leptos until amended by ADR 0021, 2026-11-29). No in-house frontend framework (`web.ui` target 40). | Next.js and Phoenix own this; Rust UI frameworks exist. |
 | L8 | **Hot code loading remains a non-goal.** Target `dev` auto-restart and zero-downtime rolling deploys instead (`fault.reload` target 55). | ADR 0009. |
 | L9 | **Breaking changes are allowed until 1.0**, but each one needs a deprecation shim for one minor version and a migration-guide entry. `cargo-semver-checks` runs in CI from 0.8. | Stability (28) is a trust blocker. |
 | L10 | **License: MIT** (owner decision 2026-10-15). A single `LICENSE` file, `license = "MIT"` in every manifest, and a DCO line in CONTRIBUTING. | It is the most widely accepted permissive license, and corporate legal reviews clear it routinely. |

@@ -118,6 +118,10 @@ errors (margin, `web.ui#5`).
 
 ### 4. Leptos is a recipe (D4)
 
+> Amended by [ADR 0021](0021-dioxus-ui-recipe.md) (2026-11-29): Dioxus replaces Leptos as the
+> recipe (`examples/recipes/dioxus-ssr`, CI job `recipe-dioxus`). The text below records the
+> decision as made for 0.13.0.
+
 `examples/recipes/leptos-ssr` (outside the workspace, its own lockfile, like `labs/`) shows Leptos
 SSR with hydration served by the id_effect axum host and calling an id_effect RPC service, with a
 pinned Leptos and no npm (cargo-leptos or the wasm target only). It has its own CI job
