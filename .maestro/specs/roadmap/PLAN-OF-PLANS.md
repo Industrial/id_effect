@@ -76,7 +76,7 @@ any other way does not count.
 | L4 | **Reference apps are the consumers.** `examples/reference/{ledger,relay,pipeline,warden}` are CI-tested apps (Warden added by L15). They count as the "real consumer" for labs → platform promotion and for the ≥ 90 cap. | ADR 0010 Rule 2 (promotion needs a real consumer) blocked promotion; ADR 0012 amends Rule 4 (labs) so a reference app satisfies it. |
 | L5 | **The scorecard is the release KPI.** Each release ships `docs/scorecard/results/<ver>.json` and `REPORT-<ver>.md`. Missing an index target by more than 1.0 requires a written carry-over. | The user's request: prove progress with numbers. |
 | L6 | **Postgres first, then SQLite, then MySQL.** Jobs, sessions, outbox and workflows default to Postgres, with SQLite for dev and tests. | One excellent path beats three mediocre ones. |
-| L7 | **UI: integrate, do not build.** Ship HTMX+maud and Leptos recipes and an admin generator. No in-house frontend framework (`web.ui` target 40). | Next.js and Phoenix own this; Rust UI frameworks exist. |
+| L7 | **UI: integrate, do not build.** Ship HTMX+maud and Dioxus recipes and an admin generator. No in-house frontend framework (`web.ui` target 40). Dioxus by ADR 0012 Amendment 1 (2026-11-28). | Next.js and Phoenix own this; Rust UI frameworks exist. |
 | L8 | **Hot code loading remains a non-goal.** Target `dev` auto-restart and zero-downtime rolling deploys instead (`fault.reload` target 55). | ADR 0009. |
 | L10 | **License: MIT** (owner decision 2026-10-15). A single `LICENSE` file, `license = "MIT"` in every manifest, and a DCO line in CONTRIBUTING. | It is the most widely accepted permissive license, and corporate legal reviews clear it routinely. |
 | L11 | **Facade crate: `id_effect_kit`** (owner decision 2026-10-15). | Clear and searchable. |
@@ -223,7 +223,7 @@ Each track lists its epics. Release slots are in §6, and row targets are in `sc
 - ~~**E9.2 GraphQL**~~: deleted (L15). GraphQL is a non-goal; typed RPC (T12) covers its use cases, and `web.graphql` leaves the score (§7.0b).
 - **E9.3 Admin:** `generate admin` from `Repository` and Schema (htmx) (0.13).
 - **E9.4 i18n:** `id_effect_i18n` over fluent with locale negotiation (0.13).
-- **E9.5 UI:** recipes for HTMX+maud and Leptos (0.13).
+- **E9.5 UI:** recipes for HTMX+maud (0.13) and Dioxus (`examples/recipes/dioxus-ssr`, #237; ADR 0012 Amendment 1, replacing the 0.13 framework recipe).
 
 **The Pipeline reference app** (0.13 exit KPI; defined by
 [ADR 0015](../../../docs/adrs/0015-breadth-batteries.md) §1, 0.13 D1) is `examples/reference/pipeline`
@@ -522,7 +522,7 @@ work is E13.6, and hot reload is a non-goal under L8.
 | Lever | Rows | Needed |
 |---|---|---|
 | Community and adoption | eco.community, eco.production, eco.backing | ≥ 20 public adopters, a foundation or company backing, a conference talk circuit; `eco.production#4` is 1.0 + 5 years at the earliest |
-| Ecosystem | eco.fit, web.ui | community crates, Leptos/Dioxus first-class integrations |
+| Ecosystem | eco.fit, web.ui | community crates, a Dioxus first-class integration |
 
 The competitor snapshot is refreshed at 1.0 (METHOD §4). Surpass targets are re-based on the new
 snapshot.
@@ -566,3 +566,4 @@ snapshot.
 | 2026-10-21 | Owner decision 0.13 D16: ADR 0015 "Breadth batteries" **Accepted**, with the defaults of D1–D15 as written. The 0.13.0 release spec's `scorecard:` block is no longer provisional. |
 | 2026-10-24 | Owner decisions (0.13 exit): (1) the eager-loading bench pair `orm/eager_100x10 / orm/n_plus_one_100x10` is gated at **≤ 0.45**, not the 0.25 that ADR 0015 §15 / D15 wrote before measuring (measured 0.313–0.416; sqlx-sqlite's per-row cost puts two plain reads at 0.25–0.29); follow-up **F66** (the SQLite driver's per-row cost) brings it back toward 0.25 in 0.14. (2) Keep main's GitHub Actions release flow (#118, 3e9104ed): a pushed `v*` tag publishes with the `CARGO_REGISTRY_TOKEN` secret of the `crates-io` environment, new crates are created automatically on first publish, and there is no signed-tag check; findings S3 and S6 become accepted risks (`docs/security/findings.json`, THREAT-MODEL.md "Accepted risks"). The 0.11.0 trusted-publishing / signed-tag owner steps (0.11 D15) no longer apply. |
 | 2026-10-25 | 0.13.0 exit, leaf `r13-x-rescore`: blind re-score (METHOD §6, an assessor who built no 0.13 leaf, tree at release/0.13.0 182d65a6) measured **U 86.7, E 86.8 (#1), RT 88.7 (#1), ≥80 64, red 3, leader 40** against the plan E 85.2 / RT 87.8 / red ≤ 3 (gate 84.2; full margin 86.7); `--compare-targets 0.13.0` ok (tool-planned 87.1), `--diff 0.12.0 0.13.0` ok (8 rows up, none down). Rows: `data.orm` 88, `web.ui` 83, `web.admin` 88, `ai.llm` 100, `eco.i18n` 63, `eco.tenancy` 88, all production through the Pipeline; kept `web.rpc`, `web.realtime`, `dist.tls` 100; side-effect rows `web.validation` 88 → 100 (#8 translated Schema messages) and `sec.web` 88 → 100 (#8 auto-escaping views). Adjudications in `docs/scorecard/REPORT-0.13.0.md` (web.ui #7 Leptos recipe not counted, examples-only). **Miss:** `sec.supply` 88 vs 100 (`sec.supply#7`: 0 published GHSA on 2026-10-25, 12 of 13 SECURITY.md rows pending); **carried over to 0.14** (target 100, owner step: publish the 0.10.1 advisories); not written as a stored target (0.13 D13). Production rests on `reference-pipeline`, `reference-relay` and `reference-ledger`, which had not run green in CI at scoring time (run 40220400953 in progress); if `reference-pipeline` is red on the tag, `ai.llm` falls to 89 and E by about 0.4. Results `docs/scorecard/results/v0.13.0.json`. |
+| 2026-11-28 | Owner decision (issue #237): Dioxus replaces the 0.13 framework recipe as id_effect's UI recipe ("Dioxus fits id_effect better"). L7 and E9.5 now name Dioxus by ADR 0012 Amendment 1, D4 by ADR 0015 Amendment 1; the §9 ecosystem lever is a Dioxus integration. `examples/recipes/dioxus-ssr` with CI job `recipe-dioxus` (joins `ci-pass` after two green runs) and book chapter part 6 "Dioxus recipe" replace the 0.13 recipe, job and chapter; the CHANGELOG entry names the rollback commit. No score change: `web.ui#7` stays unclaimed. |

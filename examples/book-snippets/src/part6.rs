@@ -209,5 +209,5 @@ struct Ch3502Embeddings;
 struct Ch3503Mcp;
 
 #[cfg(doctest)]
-#[doc = include_str!("../../../crates/id_effect/book/src/part6/ch29-11-leptos-recipe.md")]
-struct Ch2911LeptosRecipe;
+#[doc = include_str!("../../../crates/id_effect/book/src/part6/ch29-11-dioxus-recipe.md")]
+struct Ch2911DioxusRecipe;

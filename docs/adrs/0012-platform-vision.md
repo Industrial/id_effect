@@ -9,6 +9,9 @@ in force. The plan this ADR makes legal is
 [`PLAN-OF-PLANS.md`](../../.maestro/specs/roadmap/PLAN-OF-PLANS.md); the numbers come from
 the scorecard ([`docs/scorecard/METHOD.md`](../scorecard/METHOD.md)).
 
+Amended once: [Amendment 1](#amendment-1-2026-11-28-the-ui-recipe-is-dioxus) (2026-11-28) makes
+Dioxus the UI framework recipe of L7.
+
 ## Context
 
 The 0.7.0 scorecard (method v1.0, baseline 2026-10-15) ranks id_effect against ten
@@ -55,7 +58,7 @@ Copied from PLAN-OF-PLANS §3.1. They change only by ADR.
 | L4 | **Reference apps are the consumers.** `examples/reference/{ledger,relay,pipeline}` are CI-tested apps. They count as the "real consumer" for labs → platform promotion and for the ≥ 90 cap. | ADR 0010 Rule 2 (promotion needs a real consumer) blocked promotion; ADR 0012 amends Rule 4 (labs) so a reference app satisfies it. |
 | L5 | **The scorecard is the release KPI.** Each release ships `docs/scorecard/results/<ver>.json` and `REPORT-<ver>.md`. Missing an index target by more than 1.0 requires a written carry-over. | The user's request: prove progress with numbers. |
 | L6 | **Postgres first, then SQLite, then MySQL.** Jobs, sessions, outbox and workflows default to Postgres, with SQLite for dev and tests. | One excellent path beats three mediocre ones. |
-| L7 | **UI: integrate, do not build.** Ship HTMX+maud and Leptos recipes and an admin generator. No in-house frontend framework (`web.ui` target 40). | Next.js and Phoenix own this; Rust UI frameworks exist. |
+| L7 | **UI: integrate, do not build.** Ship HTMX+maud and Dioxus recipes and an admin generator. No in-house frontend framework (`web.ui` target 40). Amendment 1 (2026-11-28) names Dioxus. | Next.js and Phoenix own this; Rust UI frameworks exist. |
 | L8 | **Hot code loading remains a non-goal.** Target `dev` auto-restart and zero-downtime rolling deploys instead (`fault.reload` target 55). | ADR 0009. |
 | L9 | **Breaking changes are allowed until 1.0**, but each one needs a deprecation shim for one minor version and a migration-guide entry. `cargo-semver-checks` runs in CI from 0.8. | Stability (28) is a trust blocker. |
 | L10 | **License: MIT** (owner decision 2026-10-15). A single `LICENSE` file, `license = "MIT"` in every manifest, and a DCO line in CONTRIBUTING. | It is the most widely accepted permissive license, and corporate legal reviews clear it routinely. |
@@ -136,3 +139,26 @@ Negative:
 - **Wait for external consumers before promoting labs crates.** Rejected: it is the
   deadlock Rule 4 created. Reference apps are tested in CI, which an external consumer is
   not.
+
+## Amendment 1 (2026-11-28, the UI recipe is Dioxus)
+
+Accepted (owner decision 2026-11-28, issue #237): **Dioxus replaces the 0.13 framework recipe as
+id_effect's UI recipe**, because Dioxus fits id_effect better. L7 now reads "Ship HTMX+maud and
+Dioxus recipes and an admin generator".
+
+- **What changes.** The recipe is `examples/recipes/dioxus-ssr`: Dioxus SSR with hydration on the
+  id_effect axum host, built with `cargo` and `wasm-bindgen-cli` only (no npm, no `dx`), tested by
+  the CI job `recipe-dioxus`, documented in book part 6 ("Dioxus recipe"). The 0.13 recipe, its CI
+  job and its chapter are deleted; the CHANGELOG entry for #237 names the last commit that has them,
+  the one rollback point. ADR 0015 D4 is amended to match (its Amendment 1).
+- **What stays.** L7 itself: integrate, do not build. The recipe is an example, not a published
+  crate, and `web.ui#7` (a first-class component framework) stays unclaimed. Page data goes through
+  id_effect RPC (the `#[rpc::service]`-generated client), not through Dioxus server functions, and
+  the page is a typed route behind the 0.11 secure stack with no `dangerous_*` opt-out.
+- **Why Dioxus fits.** Its server half is axum 0.8, the axum `id_effect_axum` uses, so its renderer
+  runs inside a typed id_effect route without a second HTTP stack; its browser half is plain crate
+  code that `wasm-bindgen` binds, so the build needs no framework CLI; and one `rsx!` component
+  model covers web, desktop and mobile, which keeps a later first-party integration (PLAN-OF-PLANS
+  §9) to one framework.
+- **History.** The 0.13.0 release spec and leaf, REPORT-0.13.0, the scorecard results and the past
+  CHANGELOG entries keep recording what 0.13 shipped.

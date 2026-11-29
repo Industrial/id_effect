@@ -7,7 +7,8 @@ Accepted (owner decision D16, 2026-10-21; the defaults of D1–D15 as written). 
 `r13-t0-adr0015`; acceptance recorded in [0.13.0 D16](../../.maestro/specs/releases/0.13.0.md) and
 PLAN-OF-PLANS §11. The 0.13.0 exit gate needs every rule's enforcement point green at the tag. One
 later owner decision amends a number here: the eager-loading pair limit of §15 is 0.45, not 0.25
-(2026-10-24, follow-up F66). The decisions come from the release spec's "Owner
+(2026-10-24, follow-up F66). [Amendment 1](#amendment-1-2026-11-28-the-d4-recipe-is-dioxus)
+(2026-11-28) makes the D4 recipe Dioxus. The decisions come from the release spec's "Owner
 decisions" table (D1–D15) and its "Security — ADR 0013 applied to the breadth batteries" table.
 Where those disagree with PLAN-OF-PLANS, PLAN-OF-PLANS wins; where this ADR adds a fact the release
 spec could not know (the MCP revision current on 2026-10-21, the measured 0.12.0 baseline), this
@@ -83,7 +84,7 @@ admin-only app would leave `ai.llm` and `eco.tenancy#8` unproven, a chat app wou
 | Server-rendered UI (D3) | `id_effect_axum` feature `ui` (no new crate) | integration (axum's) | `maud` (exact pin), the vendored htmx file |
 | i18n (D5) | new crate `crates/id_effect_i18n` | integration | `fluent-bundle`, `fluent-langneg`, `intl_pluralrules` (exact pins); optional axum, maud, Schema |
 | AI (D6) | `git mv labs/id_effect_ai crates/id_effect_ai`, `publish = false` removed | integration | `id_effect_platform` client for all HTTP; `id_effect_config::Secret` |
-| Leptos (D4) | recipe `examples/recipes/leptos-ssr`, outside the workspace | example | — |
+| UI recipe (D4) | recipe `examples/recipes/dioxus-ssr`, outside the workspace (Amendment 1) | example | — |
 
 - Each new crate moves to tier `platform` when the Pipeline depends on it (ADR 0010 check P), which
   the 0.13.0 exit gate requires for all three. ADR 0010 Amendment 9 (leaf `r13-t0-skeletons`) admits
@@ -116,13 +117,14 @@ errors (margin, `web.ui#5`).
   `htmx.config.selfRequestsOnly = true`. Updating the file is a reviewed leaf.
 - Server-driven interactive views (`web.ui#3`) and an asset pipeline (`#4`) remain non-goals (L7).
 
-### 4. Leptos is a recipe (D4)
+### 4. The UI framework is a recipe (D4)
 
-`examples/recipes/leptos-ssr` (outside the workspace, its own lockfile, like `labs/`) shows Leptos
+As amended by [Amendment 1](#amendment-1-2026-11-28-the-d4-recipe-is-dioxus):
+`examples/recipes/dioxus-ssr` (outside the workspace, its own lockfile, like `labs/`) shows Dioxus
 SSR with hydration served by the id_effect axum host and calling an id_effect RPC service, with a
-pinned Leptos and no npm (cargo-leptos or the wasm target only). It has its own CI job
-`recipe-leptos` and a book chapter. `web.ui#7` (a first-class component framework) is not counted;
-a first-party Leptos or Dioxus crate stays a 1.x ecosystem lever (PLAN-OF-PLANS §9). The recipe is
+pinned Dioxus and no npm (the wasm target and `wasm-bindgen-cli` only, no `dx`). It has its own CI
+job `recipe-dioxus` and a book chapter. `web.ui#7` (a first-class component framework) is not
+counted; a first-party Dioxus crate stays a 1.x ecosystem lever (PLAN-OF-PLANS §9). The recipe is
 first in the scope-cut order.
 
 ### 5. i18n over Project Fluent (D5)
@@ -418,7 +420,7 @@ Negative:
   has no published, tested crate to cite ("documented" unreachable), and axum must not depend on sql.
 - **minijinja for views, or a new `id_effect_ui` crate (D3).** minijinja is runtime-checked and
   escapes by configuration; a new crate adds a review burden for what is a feature of the HTTP host.
-- **A first-party Leptos crate (D4).** Rejected for 0.13 (L7, §9 lever): a recipe proves the
+- **A first-party UI framework crate (D4).** Rejected for 0.13 (L7, §9 lever): a recipe proves the
   integration without freezing an API on a fast-moving framework.
 - **gettext or ICU4X MessageFormat for i18n (D5).** gettext lacks CLDR plural selectors in the
   message format and brings non-Rust tooling; ICU4X MF2 tooling is not yet mature. Fluent is listed
@@ -463,6 +465,20 @@ Negative:
 8. **D15 budgets:** the owner sees the i18n format and UI render budgets at exit. Default: yes.
 9. **D13:** keep the stored targets (E 85.2 on the measured baseline) rather than the margins (86.7)?
    Default: keep.
+
+## Amendment 1 (2026-11-28, the D4 recipe is Dioxus)
+
+Accepted (owner decision 2026-11-28, issue #237; [ADR 0012 Amendment 1](0012-platform-vision.md)
+amends L7 the same way). D4's recipe is Dioxus: `examples/recipes/dioxus-ssr`, CI job
+`recipe-dioxus`, book chapter part 6 "Dioxus recipe". §4 and the §2 table are rewritten to match.
+D4's terms are unchanged: a recipe outside the workspace, pinned exactly, no npm, `web.ui#7` not
+counted, first in the scope-cut order. Two rules are made explicit, since the 0.13 recipe followed
+them without saying so: the page's data comes through the `#[rpc::service]`-generated client, not
+through the framework's server functions, and the page is a typed `.public()` route behind the
+0.11 secure stack (nonce CSP, no `dangerous_*` opt-out). The 0.13 recipe, its job and its chapter
+are deleted; the CHANGELOG entry for #237 names the last commit that has them, the one rollback
+point. The 0.13.0 release spec, its leaf `r13-e9-5-*` and REPORT-0.13.0 keep recording what 0.13
+shipped.
 
 ## References
 
