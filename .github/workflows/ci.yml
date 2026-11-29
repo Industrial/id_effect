@@ -680,6 +680,71 @@ jobs:
       - name: Recipe tests (SSR, RPC, bundle, hydration in Chrome)
         run: cargo nextest run --locked --manifest-path examples/recipes/leptos-ssr/Cargo.toml
   # ──────────────────────────────────────────────────────────────────────────
+  # Dioxus recipe (issue #237, id_effect's UI recipe): examples/recipes/dioxus-ssr, outside the
+  # workspace with its own Cargo.lock. Dioxus SSR + hydration on the id_effect axum host through
+  # typed routes, the page's data from an id_effect RPC service through its generated client (no
+  # Dioxus server functions). No npm and no `dx`: the wasm32-unknown-unknown target and
+  # wasm-bindgen-cli at the recipe's wasm-bindgen pin (scripts/build-site.sh checks it against
+  # Cargo.lock). Headless Chrome (the runner's) checks hydration under the real nonce CSP.
+  # The recipe's Cargo.lock is not refreshed by workspace dependency bumps (the previous recipe
+  # job went red that way after #235 raised `cookie`), so a first step says how to fix a stale
+  # lock.
+  # Not in ci-pass until it has been green twice.
+  # ──────────────────────────────────────────────────────────────────────────
+  recipe-dioxus:
+    name: Recipe (Dioxus SSR + hydration)
+    runs-on: ubuntu-latest
+    needs: [moon-ci]
+    env:
+      DIOXUS_RECIPE_REQUIRE_SITE: '1'
+      ID_EFFECT_REQUIRE_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust (pinned, rust-toolchain.toml) with the wasm target
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - name: Cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: examples/recipes/dioxus-ssr
+          key: recipe-dioxus
+      # wasm-bindgen = the recipe's `wasm-bindgen` pin (Cargo.toml `=0.2.129`).
+      - name: Install cargo-nextest and wasm-bindgen-cli
+        uses: taiki-e/install-action@ab6895351a88b908e96a4697860d4ffea5e57dbe # v2.87.27
+        with:
+          tool: cargo-nextest,wasm-bindgen@0.2.129
+      - name: Cargo.lock matches the workspace crates
+        working-directory: examples/recipes/dioxus-ssr
+        run: |
+          if ! cargo metadata --locked --format-version 1 >/dev/null; then
+            echo "::error::examples/recipes/dioxus-ssr/Cargo.lock is stale (a workspace crate's" \
+              "requirements moved). Run 'cargo check' in examples/recipes/dioxus-ssr without" \
+              "--locked and commit the Cargo.lock."
+            exit 1
+          fi
+      - name: Format and lints (server and browser builds)
+        working-directory: examples/recipes/dioxus-ssr
+        run: |
+          google-chrome --version
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --lib --target wasm32-unknown-unknown --no-default-features \
+            --features web -- -D warnings
+      - name: Build the browser bundle (wasm32-unknown-unknown + wasm-bindgen, no npm, no dx)
+        run: examples/recipes/dioxus-ssr/scripts/build-site.sh
+      - name: Recipe tests (SSR, RPC, bundle, hydration in Chrome)
+        run: cargo nextest run --locked --manifest-path examples/recipes/dioxus-ssr/Cargo.toml
+      - name: No npm artefacts
+        run: |
+          if git ls-files examples/recipes/dioxus-ssr | grep -E '(^|/)(package(-lock)?\.json|node_modules)'; then
+            echo "::error::the Dioxus recipe must not carry npm artefacts"
+            exit 1
+          fi
+          test ! -e examples/recipes/dioxus-ssr/node_modules
+  # ──────────────────────────────────────────────────────────────────────────
   # Labs: unpublished crates in the separate labs/ workspace (ADR 0010 Amendment 1).
   # No API guarantees, but they must keep building and passing against core.
   # id_effect_rpc left labs in 0.12 (ADR 0010 Amendment 8); the `rpc` job above tests it.
