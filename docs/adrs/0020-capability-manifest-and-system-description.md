@@ -2,8 +2,8 @@
 
 ## Status
 
-**Proposed** (2026-11-27). Release 0.15.0 "Compartments I: Sealed" (epic #179), leaves
-`c15-cap-manifest` (#192) and `c15-system-description` (#193). The owner moves it to Accepted.
+**Accepted** (owner, 2026-11-30; proposed 2026-11-27). Release 0.15.0 "Compartments I: Sealed" (epic #179), leaves
+`c15-cap-manifest` (#192) and `c15-system-description` (#193). The owner accepted it on 2026-11-30.
 
 Scope: what a compiled id_effect program exports about its authority, how a topology routes that
 authority, the flat description that results, and the small checker that gates it. These are out

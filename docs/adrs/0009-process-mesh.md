@@ -3,10 +3,10 @@
 ## Status
 
 Accepted, amended 2026-10-19 (see [Amendment 1](#amendment-1-2026-10-19-opt-in-at-least-once-remote-send)):
-opt-in at-least-once remote send. Amendment 2 (2026-11-27, **Proposed**, see
+opt-in at-least-once remote send. Amendment 2 (2026-11-27, **Accepted** 2026-11-30, see
 [Amendment 2](#amendment-2-2026-11-27-revocation-and-certificate-rotation)): revocation and
 certificate rotation in the delivery and monitor tables. [ADR 0018](0018-heterogeneous-mesh.md)
-(Proposed) amends principle 2, the handshake, membership and the "Byzantine" and "cross-version"
+(Accepted 2026-11-30) amends principle 2, the handshake, membership and the "Byzantine" and "cross-version"
 non-goals.
 
 ## Context
@@ -239,7 +239,7 @@ Details are in the `id_effect_node::delivery` module docs (`crates/id_effect_nod
 
 ## Amendment 2 (2026-11-27, revocation and certificate rotation)
 
-**Proposed.** Release 0.15.0, leaf `c15-adr0009-amend2`
+**Accepted** (owner, 2026-11-30). Release 0.15.0, leaf `c15-adr0009-amend2`
 ([#197](https://github.com/Industrial/id_effect/issues/197)), epic #179. It goes with
 [ADR 0018](0018-heterogeneous-mesh.md) (attested identities with short-lived certificates) and
 [ADR 0019](0019-channel-capabilities.md) (revocable channel capabilities). The default stays
