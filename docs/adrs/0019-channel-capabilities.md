@@ -2,12 +2,12 @@
 
 ## Status
 
-Proposed (2026-11-27). Release 0.15.0 "Compartments I: Sealed", epic
+Accepted (owner, 2026-11-30; proposed 2026-11-27). Release 0.15.0 "Compartments I: Sealed", epic
 [#179](https://github.com/Industrial/id_effect/issues/179), leaf `c15-adr0019-channel-caps`
 ([#188](https://github.com/Industrial/id_effect/issues/188)). Contract identity and digests are
 leaf `c15-contract-identity` ([#189](https://github.com/Industrial/id_effect/issues/189)), and §7
-fixes their shape. The owner moves this ADR to Accepted. Until then every 0.15 leaf that cites it
-cites it as Proposed.
+fixes their shape. The owner accepted this ADR on
+2026-11-30.
 
 It builds on [ADR 0018](0018-heterogeneous-mesh.md), which makes reachability a matter of
 capability and supplies the attested identities that capabilities are bound to. It also builds on

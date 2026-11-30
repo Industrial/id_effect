@@ -2,10 +2,10 @@
 
 ## Status
 
-Proposed (2026-11-27). Release 0.15.0 "Compartments I: Sealed", epic
+Accepted (owner, 2026-11-30; proposed 2026-11-27). Release 0.15.0 "Compartments I: Sealed", epic
 [#179](https://github.com/Industrial/id_effect/issues/179), leaf `c15-adr0018-hetero-mesh`
-([#187](https://github.com/Industrial/id_effect/issues/187)). The owner moves it to Accepted. Until
-then every 0.15 leaf that cites it cites it as Proposed. It amends [ADR 0009](0009-process-mesh.md)
+([#187](https://github.com/Industrial/id_effect/issues/187)). The owner accepted it on
+2026-11-30. It amends [ADR 0009](0009-process-mesh.md)
 (principle 2, the handshake, membership and two non-goals). Read it together with
 [ADR 0019](0019-channel-capabilities.md) (channel capabilities) and
 [ADR 0009 Amendment 2](0009-process-mesh.md#amendment-2-2026-11-27-revocation-and-certificate-rotation)
