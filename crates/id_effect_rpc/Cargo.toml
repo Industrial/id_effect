@@ -69,8 +69,10 @@ futures-util = { version = "=0.3.34", default-features = false, features = [
 ] }
 http = "1"
 http-body-util = "0.1"
+# `compute`: batches run under the server's `AdmissionController`.
 id_effect = { path = "../id_effect", version = "0.13.0", features = [
   "schema-serde",
+  "compute",
 ] }
 id_effect_axum = { path = "../id_effect_axum", version = "0.13.0" }
 # `#[rpc::service]` (re-exported as `id_effect_rpc::service`).

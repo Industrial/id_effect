@@ -47,6 +47,33 @@
   )
 )]
 
+/// `par_or_serial!(len, par: <expr>, serial: <expr>)`: the bulk-operation dispatch.
+///
+/// With the `parallel` feature (default) it is the Compute Fabric's: `par` runs inside the Rayon
+/// pool when `id_effect::compute::should_parallelize(len)` says the input is large enough, else
+/// `serial` runs. Without the feature only `serial` is expanded, so `par` may name items that
+/// exist only with the feature (rayon, the `*_parallel` helpers). Exactly one branch is evaluated,
+/// so both may move the same value.
+#[cfg(feature = "parallel")]
+macro_rules! par_or_serial {
+  ($len:expr, par: $par:expr, serial: $serial:expr $(,)?) => {
+    if id_effect::compute::should_parallelize($len) {
+      id_effect::compute::install_parallel(|| $par)
+    } else {
+      $serial
+    }
+  };
+}
+
+/// Serial build of `par_or_serial!` (no `parallel` feature): `par` is not expanded.
+#[cfg(not(feature = "parallel"))]
+macro_rules! par_or_serial {
+  ($len:expr, par: $par:expr, serial: $serial:expr $(,)?) => {{
+    let _ = $len;
+    $serial
+  }};
+}
+
 pub mod algebra;
 pub mod collections;
 pub mod foundation;

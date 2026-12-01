@@ -20,6 +20,8 @@ members = [
   "crates/id_effect_resilience",
   "crates/id_effect_sql",
   "crates/id_effect_tokio",
+  # 0.13.1 (ADR 0017 §6, e3): the Compute Fabric's native crate.
+  "crates/id_effect_compute",
   "crates/id_effect_fsm",
   "crates/id_effect_kit",
   "crates/id_effect_tool",

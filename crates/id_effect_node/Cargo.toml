@@ -47,7 +47,10 @@ kubernetes = [
 pg = ["dep:id_effect_sql", "id_effect_sql/pg", "dep:sqlx"]
 
 [dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0" }
+# `compute`: placement reads the Compute Fabric (`AdmissionController`, telemetry).
+id_effect = { path = "../id_effect", version = "0.13.0", features = [
+  "compute",
+] }
 id_effect_process = { path = "../id_effect_process", version = "0.13.0" }
 async-trait = "0.1"
 bytes = "1"

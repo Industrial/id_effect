@@ -131,10 +131,11 @@ pub mod result {
 
 /// Functor operations for `Vec<A>`.
 pub mod vec {
+  #[cfg(feature = "parallel")]
   use rayon::prelude::*;
-  use std::sync::Arc;
 
-  /// Map each element using Fabric-aware implicit parallelism.
+  /// Map each element using Fabric-aware implicit parallelism (serial without the `parallel`
+  /// feature).
   #[inline]
   pub fn map<A, B, F>(fa: Vec<A>, f: F) -> Vec<B>
   where
@@ -142,14 +143,11 @@ pub mod vec {
     B: Send,
     F: Fn(A) -> B + Send + Sync,
   {
-    let f = Arc::new(f);
-    let len = fa.len();
-    if id_effect::compute::should_parallelize(len) {
-      let f = Arc::clone(&f);
-      id_effect::compute::install_parallel(|| fa.into_par_iter().map(|a| f(a)).collect())
-    } else {
-      fa.into_iter().map(|a| f(a)).collect()
-    }
+    par_or_serial!(
+      fa.len(),
+      par: fa.into_par_iter().map(&f).collect(),
+      serial: fa.into_iter().map(&f).collect(),
+    )
   }
 
   /// Map each element sequentially (`FnMut` — no `Send` required on `A`).

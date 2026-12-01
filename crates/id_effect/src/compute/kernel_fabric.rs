@@ -32,7 +32,8 @@
 //! use id_effect::{Concurrency, Effect, Fabric, TestExecutor, all, succeed};
 //! use id_effect::Never;
 //!
-//! let fabric = Fabric::with_capacity(2); // at most 2 `Inherit` children run at once
+//! # #[cfg(feature = "compute")] {
+//! let fabric = Fabric::with_capacity(2); // at most 2 `Inherit` children run at once (`compute`)
 //! let work: Vec<Effect<u32, Never>> = (0..8).map(succeed).collect();
 //! let eff = fabric.provide(all(work, Concurrency::Inherit));
 //!
@@ -40,6 +41,7 @@
 //! let h = eff.fork_root(Arc::new(exec.clone()));
 //! exec.run_until_stalled();
 //! assert!(h.is_done());
+//! # }
 //! ```
 
 use std::fmt;

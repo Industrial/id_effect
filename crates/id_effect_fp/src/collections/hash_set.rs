@@ -99,16 +99,11 @@ pub fn values<A>(set: &EffectHashSet<A>) -> Vec<A>
 where
   A: Hash + Eq + Clone + Send + Sync,
 {
-  use id_effect::compute::install_parallel;
+  #[cfg(feature = "parallel")]
   use rayon::prelude::*;
 
   let vec: Vec<A> = set.iter().cloned().collect();
-  let len = vec.len();
-  if id_effect::compute::should_parallelize(len) {
-    install_parallel(|| vec.into_par_iter().collect())
-  } else {
-    vec
-  }
+  par_or_serial!(vec.len(), par: vec.into_par_iter().collect(), serial: vec)
 }
 
 /// All elements sequentially.

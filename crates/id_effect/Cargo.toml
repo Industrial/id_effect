@@ -51,15 +51,16 @@ name = "110_property_testing"
 required-features = ["proptest"]
 
 [features]
-default = ["compute", "tokio"]
+default = ["tokio"]
 # The tokio backend (ADR 0017 §1): `TokioExecutor`, `Runtime::new`, and the lazy default runtime
 # behind `Runtime::global` / `Effect::block_on`. The dependency is declared for non-wasm targets
 # only, so on wasm32 this feature enables nothing and default features still compile there.
 # Off on native → no default runtime: install one (`id_effect_tokio::install()`, `Runtime::install`).
 tokio = ["dep:tokio"]
 # Compute Fabric (`compute` module): resource-aware admission (`ComputeFabric`), adaptive Rayon
-# parallelism for bulk ops, sysinfo telemetry. Off → serial bulk ops, no rayon/sysinfo deps (the
-# kernel's fiber admission `Fabric` is always built).
+# parallelism for bulk ops, sysinfo telemetry. Native only (ADR 0017 §6). Off by default from
+# 0.13.1 (ADR 0017 Q5, e3) → serial bulk ops, no rayon/sysinfo deps (the kernel's fiber admission
+# `Fabric` is always built). Enable it here, or depend on `id_effect_compute`.
 compute = ["dep:rayon", "dep:sysinfo"]
 # `serde_json::Value` ↔ [`crate::schema::Unknown`], JSON Schema helpers for primitives.
 schema-serde = ["dep:serde_json"]

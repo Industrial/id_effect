@@ -5,6 +5,7 @@
 //! `TestExecutor` through [`on_both`]; the waiter-state tests (what is pending, what was
 //! released) run on the test executor only, where "stalled" is observable.
 
+#![cfg(feature = "compute")]
 use std::future::Future;
 use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};

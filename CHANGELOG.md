@@ -23,6 +23,15 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
 - `id_effect`: a blocking edge (`Effect::block_on`, `try_block_on`, `LocalEffect::block_on`)
   settles a fiber-free effect (`succeed`, `sync`, `map`/`flat_map` chains over them) without
   touching a runtime. Such effects no longer start the default tokio runtime.
+- **Breaking:** `id_effect`'s `compute` feature (the Compute Fabric: rayon, sysinfo) is no longer
+  a default feature (e3, ADR 0017 Q5). Without it, bulk operations (`Stream` chunk maps and
+  filters, `Order::sort_with`) run serially, and `id_effect::compute::{ComputeFabric,
+  install_fabric, …}` do not exist. To keep 0.13.0's behaviour, add `features = ["compute"]`, or
+  depend on the new `id_effect_compute` crate. The kernel's fiber-admission `Fabric` is still
+  always built.
+- `id_effect_fp`: rayon moves behind a new `parallel` feature, which is on by default and enables
+  `id_effect/compute`. With `default-features = false` every bulk collection op runs serially,
+  with no rayon and no Fabric.
 
 ### Added
 
@@ -31,6 +40,9 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   that needs a fiber and finds no runtime returns a `NoRuntimeInstalled` defect. On wasm32 it
   returns a `BlockOnUnsupported` defect, because a browser thread cannot park; use
   `Runtime::run(..).await` there.
+- `id_effect_compute` (e3, native): the Compute Fabric's crate. Depending on it turns on
+  `id_effect`'s `compute` feature, and it re-exports the Fabric API (`ComputeFabric`,
+  `AdmissionController`, `install_fabric`, `should_parallelize`, …).
 - `id_effect_tokio::install()`: installs the default tokio runtime as the process-wide runtime.
   Required for programs that depend on `id_effect` with `default-features = false`.
 - `scripts/portability-audit.sh` (e0): checks every workspace member on wasm32 with default

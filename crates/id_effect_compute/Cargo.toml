@@ -1,0 +1,34 @@
+[package]
+name = "id_effect_compute"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Compute Fabric for id_effect (native): resource-aware admission, adaptive Rayon parallelism for bulk operations, sysinfo telemetry"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
+
+[lib]
+name = "id_effect_compute"
+
+[dependencies]
+# The Fabric's code lives in the kernel behind its `compute` feature (ADR 0017 §6, e3): it is built
+# on kernel internals (`run`, `fork_all`, the fiber-admission `Fabric`), and the kernel's bulk
+# operations call back into it, so it cannot leave the kernel crate without a dependency cycle.
+# This crate is its native home: depending on it turns the feature on and names the API.
+id_effect = { path = "../id_effect", version = "0.13.0", default-features = false, features = [
+  "compute",
+] }
+
+[dev-dependencies]
+id_effect = { path = "../id_effect", version = "0.13.0", features = [
+  "compute",
+] }
+
+[package.metadata.id_effect]
+# ADR 0010 crate tier — checked by scripts/tier-conformance.sh
+tier = "core"

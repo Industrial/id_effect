@@ -14,13 +14,17 @@ categories = ["data-structures", "concurrency"]
 unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
 
+[features]
+default = ["parallel"]
+# Fabric-aware Rayon parallelism for the bulk collection ops (`vec::map`, `hash_map::map_values`,
+# `OrderedMultiMap::entries`, …), through id_effect's Compute Fabric. Native only. Off → every
+# bulk op runs serially, and neither rayon nor the Fabric is built (ADR 0017, e3).
+parallel = ["dep:rayon", "id_effect/compute"]
+
 [dependencies]
-# `compute` (default) supplies the Fabric-aware Rayon dispatch the bulk collection ops use.
-id_effect = { path = "../id_effect", version = "0.13.0", features = [
-  "compute",
-] }
+id_effect = { path = "../id_effect", version = "0.13.0" }
 im = "15"
-rayon = "1.12"
+rayon = { version = "1.12", optional = true }
 
 [dev-dependencies]
 proptest = "1"

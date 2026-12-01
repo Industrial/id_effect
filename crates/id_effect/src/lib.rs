@@ -21,7 +21,10 @@
 //!
 //! ## Cargo features
 //!
-//! - **`compute`** (default) — the Compute Fabric ([`mod@compute`]): admission control, adaptive
+//! - **`tokio`** (default; native only) — the tokio backend: `TokioExecutor`, `Runtime::new` and
+//!   the lazy default runtime behind `Effect::block_on` (ADR 0017 §1).
+//! - **`compute`** (native only; off by default from 0.13.1, or depend on `id_effect_compute`) —
+//!   the Compute Fabric ([`mod@compute`]): admission control, adaptive
 //!   Rayon parallelism for bulk operations and `sysinfo` host telemetry. Without it, bulk
 //!   operations run serially; `rayon` and `sysinfo` are not built.
 //! - **`schema-serde`** — `serde_json::Value` ↔ [`Unknown`] and JSON Schema helpers.
