@@ -53,6 +53,14 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   - `PgSqlClient::copy_in(table, columns, Stream<Vec<SqlValue>, SqlError>)`: `COPY … FROM STDIN`
     in batches of `COPY_BATCH_ROWS`, pulling the next batch only once the previous one is sent.
     A failing stream or an interruption aborts the copy.
+- `id_effect_platform::ws::connect(url, WsPolicy) -> Stream<WsMessage, WsError>` (feature `ws`,
+  e12): an inbound WebSocket as a stream.
+  - The host is resolved, checked against the SSRF policy, and connected to the checked address.
+  - `wss://` runs over rustls with the platform verifier.
+  - The client pings on an interval and fails with `PongTimeout` when a ping goes unanswered.
+  - A `Reconnect` schedule (any `Schedule`) redials after a drop, and the `on_connect` hook
+    re-sends subscriptions on every connection.
+  - Backpressure comes from a bounded buffer.
 - `id_effect_test`: `Postgres::pgvector()` (`pgvector/pgvector:pg17`), `Postgres::timescaledb()`
   (`timescale/timescaledb:latest-pg17`) and `Postgres::repository(..)`.
 - `id_effect_compute` (e3, native): the Compute Fabric's crate. Depending on it turns on

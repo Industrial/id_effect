@@ -3105,6 +3105,7 @@ name = "id_effect_platform"
 version = "0.13.0"
 dependencies = [
  "bytes",
+ "futures-util",
  "h3",
  "h3-quinn",
  "http",
@@ -3131,6 +3132,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "tower-layer",
  "tower-service",
  "tracing",

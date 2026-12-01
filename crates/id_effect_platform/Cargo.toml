@@ -36,6 +36,18 @@ quic = ["tls", "dep:quinn", "dep:quinn-proto", "dep:socket2"]
 http3 = ["quic", "dep:h3", "dep:h3-quinn", "dep:rustls-platform-verifier"]
 # ACME TLS-ALPN-01 certificates (r12-e12-3-certs-acme).
 acme = ["tls", "dep:instant-acme", "dep:id_effect_config", "dep:x509-parser"]
+# `ws::connect` (0.13.1 e12): an inbound WebSocket as a `Stream`, behind the SSRF policy, with
+# ping/pong and a reconnect schedule. tokio-tungstenite at the pin axum's realtime layer and the
+# RPC client use; `wss://` over rustls with the platform verifier (its `__rustls-tls` takes our
+# `ClientConfig` and adds no root store of its own).
+ws = [
+  "dep:tokio-tungstenite",
+  "tokio-tungstenite/__rustls-tls",
+  "dep:rustls",
+  "dep:rustls-platform-verifier",
+  "dep:futures-util",
+  "tokio/time",
+]
 
 [dependencies]
 id_effect = { path = "../id_effect", version = "0.13.0", features = [
@@ -106,6 +118,14 @@ instant-acme = { version = "=0.8.5", optional = true, default-features = false, 
 id_effect_config = { path = "../id_effect_config", version = "0.13.0", optional = true }
 # notBefore / notAfter and the SANs of issued certificates (renewal at two thirds).
 x509-parser = { version = "=0.18.1", optional = true, default-features = false }
+tokio-tungstenite = { version = "=0.29.0", optional = true, default-features = false, features = [
+  "connect",
+  "handshake",
+] }
+futures-util = { version = "=0.3.34", optional = true, default-features = false, features = [
+  "std",
+  "sink",
+] }
 
 [dev-dependencies]
 # Self dev-dep so integration tests see `test-util` doubles.
@@ -113,8 +133,16 @@ id_effect_platform = { path = ".", features = ["test-util"] }
 id_effect_tokio = { path = "../id_effect_tokio" }
 rstest = "0.26"
 tempfile = "3"
-tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread", "time"] }
 wiremock = "0.6"
+# tests/ws.rs (feature `ws`): the local WebSocket server.
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = [
+  "handshake",
+] }
+futures-util = { version = "=0.3.34", default-features = false, features = [
+  "std",
+  "sink",
+] }
 # tests/http3_client.rs: an HTTP/2-over-TLS origin for the fallback test (F11); the versions
 # already in the tree.
 hyper = { version = "=1.12.0", default-features = false, features = [

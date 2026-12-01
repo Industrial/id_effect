@@ -69,6 +69,8 @@ pub mod error;
 pub mod fs;
 pub mod http;
 pub mod uri;
+#[cfg(feature = "ws")]
+pub mod ws;
 
 #[cfg(feature = "quic")]
 pub mod quic;
