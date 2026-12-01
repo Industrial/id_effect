@@ -25,11 +25,12 @@
 //! `track_*` methods wrap an effect and update the metric when it ends, however it ends
 //! (success, failure, defect or interrupt), from inside a masked region.
 
+use crate::time::Instant;
 use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::observe_exit_with_fiber;
 use super::registry::{MetricRegistry, MetricUpdate};

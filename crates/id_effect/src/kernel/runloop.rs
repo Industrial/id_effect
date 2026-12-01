@@ -549,9 +549,10 @@ impl<A: Send + 'static, E: Send + 'static> Effect<A, E, HNil> {
 
 #[cfg(test)]
 mod tests {
+  use crate::time::Instant;
   use std::sync::Mutex;
   use std::sync::atomic::{AtomicUsize, Ordering};
-  use std::time::{Duration, Instant};
+  use std::time::Duration;
 
   use super::*;
   use crate::kernel::{erase, unbox};

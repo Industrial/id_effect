@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.13.1 — unreleased — Portable
+
+> **Breaking, under a patch number.** Cargo treats 0.13.1 as compatible with `^0.13`, so
+> `cargo update` moves a `"0.13"` dependency onto it. Pin `=0.13.0` to stay on 0.13.0, and read
+> `docs/MIGRATING-0.13.1.md` before upgrading (owner decision, ADR 0017 Q2).
+
+id_effect runs in the browser (ADR 0017, `docs/adrs/0017-portable-by-default.md`). The kernel
+compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked native.
+`docs/PORTABILITY.md` classifies every crate.
+
+### Changed
+
+- `id_effect`: tokio is now an optional dependency, declared for non-wasm targets only and enabled
+  by a new default feature `tokio` (e2, ADR 0017 §1). With default features on native nothing
+  changes: `Runtime::global()` and `Effect::block_on` still start the tokio runtime on first use.
+  On wasm32 the feature enables nothing, so default features compile there. `TokioExecutor` and
+  `Runtime::new` exist only with the feature on native.
+- `id_effect`: the kernel's clock reads go through `id_effect::time::{Instant, SystemTime}`,
+  aliases for `web_time`'s types. On native those are the `std::time` types, so no signature
+  changes there; on wasm32 they read `performance.now()` and `Date.now()` instead of panicking.
+- `id_effect`: a blocking edge (`Effect::block_on`, `try_block_on`, `LocalEffect::block_on`)
+  settles a fiber-free effect (`succeed`, `sync`, `map`/`flat_map` chains over them) without
+  touching a runtime. Such effects no longer start the default tokio runtime.
+
+### Added
+
+- `Runtime::install`, `Runtime::try_global`, and the errors `AlreadyInstalled`,
+  `NoRuntimeInstalled` and `BlockOnUnsupported` (e2). Without the `tokio` feature, a blocking edge
+  that needs a fiber and finds no runtime returns a `NoRuntimeInstalled` defect. On wasm32 it
+  returns a `BlockOnUnsupported` defect, because a browser thread cannot park; use
+  `Runtime::run(..).await` there.
+- `id_effect_tokio::install()`: installs the default tokio runtime as the process-wide runtime.
+  Required for programs that depend on `id_effect` with `default-features = false`.
+- `scripts/portability-audit.sh` (e0): checks every workspace member on wasm32 with default
+  features off and records its blockers.
+
 ## 0.13.0 — 2026-10-25 — Breadth
 
 The batteries a business application expects (ADR 0015, accepted 2026-10-21): ORM relations,

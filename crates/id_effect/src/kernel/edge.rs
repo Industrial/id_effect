@@ -3,7 +3,7 @@
 
 use super::effect::Effect;
 use crate::capability::HNil;
-use crate::failure::Exit;
+use crate::failure::{Cause, Defect, Exit};
 use crate::runtime::{BlockOnInAsync, Runtime};
 
 #[allow(
@@ -11,14 +11,22 @@ use crate::runtime::{BlockOnInAsync, Runtime};
   reason = "G-nb: the convenience blocking edges themselves, delegating to `Runtime`"
 )]
 impl<A: Send + 'static, E: Send + 'static> Effect<A, E, HNil> {
-  /// Runs this effect on the process-wide default runtime ([`Runtime::global`]), parking the
-  /// calling thread until it completes: a convenience for `Runtime::global().block_on(self)`.
+  /// Runs this effect on the process-wide runtime ([`Runtime::global`]), parking the calling
+  /// thread until it completes: a convenience for `Runtime::global().block_on(self)`.
   ///
-  /// Inside an async context (a tokio task or runtime context) nothing runs and the exit is a
-  /// `Die` carrying the [`BlockOnInAsync`] message; use [`Runtime::run`]`(..).await` there, or
-  /// [`try_block_on`](Self::try_block_on) to get the error as a value.
+  /// An effect that settles without a fiber (`succeed`, `sync`, and `map`/`flat_map` chains over
+  /// them) completes with no runtime at all. Otherwise the exit is a `Die` defect when:
+  ///
+  /// - called inside an async context (a tokio task or runtime context): the
+  ///   [`BlockOnInAsync`] message; use [`Runtime::run`]`(..).await` there, or
+  ///   [`try_block_on`](Self::try_block_on) to get the error as a value;
+  /// - no runtime is installed and this build cannot start one (no `tokio` feature):
+  ///   [`NoRuntimeInstalled`](crate::NoRuntimeInstalled);
+  /// - on wasm32, where a thread cannot park: [`BlockOnUnsupported`](crate::BlockOnUnsupported).
   pub fn block_on(self) -> Exit<A, E> {
-    Runtime::global().block_on(self)
+    self
+      .try_block_on()
+      .unwrap_or_else(|e| Exit::Failure(Cause::Die(Defect::new(e.to_string()))))
   }
 
   /// [`block_on`](Self::block_on), with the async-context refusal as an error value.
@@ -27,6 +35,6 @@ impl<A: Send + 'static, E: Send + 'static> Effect<A, E, HNil> {
   ///
   /// [`BlockOnInAsync`] when called inside an async context; nothing is run.
   pub fn try_block_on(self) -> Result<Exit<A, E>, BlockOnInAsync> {
-    Runtime::global().try_block_on(self)
+    Runtime::try_block_on_global(self)
   }
 }

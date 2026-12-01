@@ -330,11 +330,12 @@ impl<B: 'static, E: 'static> Future for JoinFuture<B, E> {
 
 #[cfg(test)]
 mod tests {
+  use crate::time::Instant;
   use std::future::Future;
   use std::pin::Pin;
   use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
   use std::task::{Context, Poll, Wake, Waker};
-  use std::time::{Duration, Instant};
+  use std::time::Duration;
 
   use super::*;
   use crate::capability::HNil;

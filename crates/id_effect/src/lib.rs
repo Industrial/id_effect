@@ -119,6 +119,8 @@ pub mod streaming;
 pub mod testing;
 // Not glob re-exported: `commit`, `Outcome`, `Txn` are too generic for the root namespace.
 pub mod stm;
+// Not glob re-exported: `Instant` and `SystemTime` would shadow `std::time` names at the root.
+pub mod time;
 
 pub use capability::*;
 pub use compute::*;

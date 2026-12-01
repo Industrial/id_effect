@@ -7,10 +7,11 @@
 //! or **interrupt**. Waiting for capacity is interruptible and never leaks capacity; acquiring
 //! a new item runs uninterruptibly (Effect.ts `acquireRelease`).
 
+use crate::time::Instant;
 use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::gate::{Gate, Permit, interrupt_self, lock, under_any_env, with_now};
 use crate::capability::HNil;

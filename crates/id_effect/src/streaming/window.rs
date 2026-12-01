@@ -4,9 +4,10 @@
 //! Every window operator is incremental: it pulls one upstream chunk per downstream pull and
 //! buffers only its open windows.
 
+use crate::time::Instant;
 use std::collections::VecDeque;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::stream::{StageStep, Stream};
 

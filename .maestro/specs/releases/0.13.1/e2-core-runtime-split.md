@@ -4,13 +4,13 @@ slug: e2-core-runtime-split
 mode: heavy
 work_type: spec-slice
 risk_class: high
-version: 3
+version: 4
 acceptance_criteria:
   - "Per ADR 0017 §1 as revised on 2026-11-21 (owner, Q1): `id_effect` keeps its name; tokio becomes an optional dependency declared under `[target.'cfg(not(target_family = \"wasm\"))'.dependencies]` and enabled by a new default feature `tokio`. `cargo tree -p id_effect -e normal --no-default-features | grep -c tokio` = 0, and `cargo tree -p id_effect -e normal --target wasm32-unknown-unknown | grep -c tokio` = 0 with default features."
-  - "`TokioExecutor`, `Runtime::new()` and the lazy default behind `Runtime::global()` compile only under `cfg(all(feature = \"tokio\", not(target_family = \"wasm\")))`. `id_effect_tokio` re-exports `TokioExecutor` and adds `install()` and the `run_main` edge."
+  - "`TokioExecutor`, `Runtime::new()` and the lazy default behind `Runtime::global()` compile only under `cfg(all(feature = \"tokio\", not(target_family = \"wasm\")))`. `id_effect_tokio` re-exports `TokioExecutor` and adds `install()`. (`run_main` already exists, in `id_effect_cli::run`; it is not duplicated.)"
   - "`Runtime::install(Runtime) -> Result<(), AlreadyInstalled>` fills the process-wide slot. With the slot empty: native + `tokio` starts the tokio default runtime as at 0.13.0; native without `tokio` makes `block_on` a `Die(NoRuntimeInstalled)` whose message names `id_effect_tokio::install()`; wasm32 makes `block_on` and `try_block_on` a typed `BlockOnUnsupported` defect."
-  - "Clock: `id_effect::time::Instant` (newtype over `web_time::Instant`) is what `Executor::now()` returns, and replaces `std::time::Instant` in all 21 kernel files listed in docs/PORTABILITY.md finding 3. `std::time::Instant` is banned in `crates/id_effect/src` by `clippy.toml` `disallowed-types` (except in the newtype)."
-  - "`random.rs` seeds from getrandom (0.3, `wasm_js` backend on wasm32 per ADR 0017 §4) instead of `SystemTime::now()`. `kernel/bind.rs` `std::thread::spawn` paths compile only on `cfg(not(target_family = \"wasm\"))`."
+  - "Clock: `id_effect::time::Instant` (an alias for `web_time::Instant`, which is `std::time::Instant` on native; ADR 0017 §2 as amended at e2) is what `Executor::now()` returns, and replaces `std::time::Instant` in every kernel file outside `compute/` (22 files). No `std::time::Instant` import remains in `crates/id_effect/src` outside `compute/` and `time.rs` (source scan; clippy cannot tell the alias from the std type)."
+  - "`random.rs` reads the wall clock through `id_effect::time::SystemTime` instead of `std::time::SystemTime` (ADR 0017 §4 as amended at e2). The `kernel/bind.rs` `std::thread::spawn` calls are `#[cfg(test)]` only and stay."
   - "`cargo check -p id_effect --target wasm32-unknown-unknown --no-default-features` exits 0, and so does the same check with default features."
   - "The whole workspace test suite is green on native with default features: no test deleted, only moved. The 1,146 `block_on` call sites are unchanged."
   - "`TestExecutor` is unaffected; virtual time still works with the new `Instant`."

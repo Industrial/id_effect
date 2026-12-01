@@ -9,9 +9,10 @@
 //! The 0.6 policies took a `Schedule`; the restart policies here take a fixed `delay` between
 //! attempts (wrap the effect in [`Effect::retry`] when it needs a [`Schedule`](crate::Schedule)).
 
+use crate::time::Instant;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::waiters::{fail_cause, hnil_in, lock};
 use crate::failure::Never;

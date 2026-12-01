@@ -51,7 +51,12 @@ name = "110_property_testing"
 required-features = ["proptest"]
 
 [features]
-default = ["compute"]
+default = ["compute", "tokio"]
+# The tokio backend (ADR 0017 §1): `TokioExecutor`, `Runtime::new`, and the lazy default runtime
+# behind `Runtime::global` / `Effect::block_on`. The dependency is declared for non-wasm targets
+# only, so on wasm32 this feature enables nothing and default features still compile there.
+# Off on native → no default runtime: install one (`id_effect_tokio::install()`, `Runtime::install`).
+tokio = ["dep:tokio"]
 # Compute Fabric (`compute` module): resource-aware admission (`ComputeFabric`), adaptive Rayon
 # parallelism for bulk ops, sysinfo telemetry. Off → serial bulk ops, no rayon/sysinfo deps (the
 # kernel's fiber admission `Fabric` is always built).
@@ -84,9 +89,14 @@ regex = { version = "1.12", optional = true }
 proptest = { version = "1", optional = true, default-features = false, features = [
   "std",
 ] }
-# Required (R6): the kernel's default `TokioExecutor` (`time` for real timers, `rt-multi-thread`
-# for the default `Runtime::global`).
-tokio = { version = "1.50.0", features = [
+# `Instant` / `SystemTime` that work on wasm32-unknown-unknown (`performance.now`, `Date.now`);
+# on other targets these are re-exports of the `std::time` types (ADR 0017 §2).
+web-time = "1.1"
+
+# Optional and native-only (ADR 0017 §1): the `tokio` feature's `TokioExecutor` (`time` for real
+# timers, `rt-multi-thread` for the default `Runtime::global`).
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+tokio = { version = "1.50.0", optional = true, features = [
   "macros",
   "rt",
   "rt-multi-thread",

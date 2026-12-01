@@ -11,12 +11,12 @@
 //! the finalizers of an in-flight upstream pull run and upstream is dropped) and shuts its
 //! queues down. A pump is also interrupted when the fiber that started it exits.
 
+use crate::time::Instant;
 use std::collections::VecDeque;
 use std::future::{Future, poll_fn};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::Poll;
-use std::time::Instant;
 
 use super::stream::{Stream, lock};
 use crate::coordination::Queue;

@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 2,
+  "id": "c-c61f95",
+  "taskId": "tsk-mwpgm5al-m7jjto",
+  "repoRoot": ".",
+  "status": "locked",
+  "createdAt": "2026-11-21T04:30:50.600Z",
+  "lockedAt": "2026-11-21T04:30:50.600Z",
+  "intent": "Core runtime split: no tokio in id_effect, executor moves to id_effect_tokio",
+  "scope": {
+    "filesExpected": [
+      "**/*"
+    ],
+    "filesForbidden": []
+  },
+  "doneWhen": [
+    {
+      "id": "dw-b4c57e",
+      "text": "Per ADR 0017 §1 as revised on 2026-11-21 (owner, Q1): `id_effect` keeps its name; tokio becomes an optional dependency declared under `[target.'cfg(not(target_family = \"wasm\"))'.dependencies]` and enabled by a new default feature `tokio`. `cargo tree -p id_effect -e normal --no-default-features | grep -c tokio` = 0, and `cargo tree -p id_effect -e normal --target wasm32-unknown-unknown | grep -c tokio` = 0 with default features.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-892dfe",
+      "text": "`TokioExecutor`, `Runtime::new()` and the lazy default behind `Runtime::global()` compile only under `cfg(all(feature = \"tokio\", not(target_family = \"wasm\")))`. `id_effect_tokio` re-exports `TokioExecutor` and adds `install()` and the `run_main` edge.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-d5dc78",
+      "text": "`Runtime::install(Runtime) -> Result<(), AlreadyInstalled>` fills the process-wide slot. With the slot empty: native + `tokio` starts the tokio default runtime as at 0.13.0; native without `tokio` makes `block_on` a `Die(NoRuntimeInstalled)` whose message names `id_effect_tokio::install()`; wasm32 makes `block_on` and `try_block_on` a typed `BlockOnUnsupported` defect.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-3d6de5",
+      "text": "Clock: `id_effect::time::Instant` (newtype over `web_time::Instant`) is what `Executor::now()` returns, and replaces `std::time::Instant` in all 21 kernel files listed in docs/PORTABILITY.md finding 3. `std::time::Instant` is banned in `crates/id_effect/src` by `clippy.toml` `disallowed-types` (except in the newtype).",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-25292f",
+      "text": "`random.rs` seeds from getrandom (0.3, `wasm_js` backend on wasm32 per ADR 0017 §4) instead of `SystemTime::now()`. `kernel/bind.rs` `std::thread::spawn` paths compile only on `cfg(not(target_family = \"wasm\"))`.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-a49c10",
+      "text": "`cargo check -p id_effect --target wasm32-unknown-unknown --no-default-features` exits 0, and so does the same check with default features.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-0536a1",
+      "text": "The whole workspace test suite is green on native with default features: no test deleted, only moved. The 1,146 `block_on` call sites are unchanged.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-528afe",
+      "text": "`TestExecutor` is unaffected; virtual time still works with the new `Instant`.",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-cdfe78",
+      "text": "Gate: `moon run :test`; `bash scripts/portability-audit.sh id_effect` shows `pass`; `cargo semver-checks` against v0.13.0 attached (expected breaking: `Executor::now()` return type; listed).",
+      "kind": "manual"
+    },
+    {
+      "id": "dw-013b09",
+      "text": "Owns: crates/id_effect/Cargo.toml, crates/id_effect/src/** (runtime, kernel/bind.rs, random.rs, the 21 Instant files, a new time module), crates/id_effect_tokio/**, clippy.toml (disallowed-types), .cargo/config.toml (wasm32 getrandom cfg), Cargo.lock, CHANGELOG.md (append-only).",
+      "kind": "manual"
+    }
+  ],
+  "amendments": [],
+  "createdBy": "claude-r131",
+  "lockedBy": "claude-r131",
+  "configSnapshot": {
+    "strict": false,
+    "overlapPolicy": "annotate",
+    "rebaseFallback": "best-effort",
+    "staleReclaimContractPolicy": "inherit"
+  },
+  "missionId": "pln-mwpglt7s-hw7xw7",
+  "riskClass": "high"
+}

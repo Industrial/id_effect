@@ -10,11 +10,12 @@
 //! `Cache`, or a shared store such as Redis (`id_effect_redis`). The `Cache` API and its
 //! single-flight lookups stay the same, so the same code runs on either.
 
+use crate::time::Instant;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::hash::Hash;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::gate::{Slot, lock, under_any_env, with_now};
 use crate::capability::HNil;

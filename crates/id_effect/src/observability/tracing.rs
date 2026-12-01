@@ -34,9 +34,9 @@
 //! assert_eq!(span.annotations.get("user").map(String::as_str), Some("ada"));
 //! ```
 
+use crate::time::Instant;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Instant;
 
 use super::{Span, SpanHook};
 use crate::kernel::{Effect, ExitKind, sync};

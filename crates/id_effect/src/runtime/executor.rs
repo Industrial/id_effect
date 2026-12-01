@@ -1,9 +1,10 @@
 //! The `Executor` trait: where fibers run (ADR 0011). Tokio (`TokioExecutor`) is the default
 //! backend; `TestExecutor` is the deterministic one for tests.
 
+use crate::time::Instant;
 use std::future::Future;
 use std::pin::Pin;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A boxed, `Send` future, as handed to [`Executor::spawn`].
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;

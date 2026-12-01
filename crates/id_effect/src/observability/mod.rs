@@ -78,10 +78,10 @@ pub use metric::*;
 pub use registry::*;
 pub use tracing::*;
 
+use crate::time::Instant;
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::Instant;
 
 use crate::failure::Cause;
 use crate::kernel::{Effect, ExitKind, Instr, MaskOp, erase_exit, sync, unerase_exit};

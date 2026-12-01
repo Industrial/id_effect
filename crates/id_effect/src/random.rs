@@ -53,13 +53,13 @@
 //! - `shuffle`: Fisher–Yates, from the last element down, drawing each swap index with
 //!   `next_range`.
 
+use crate::time::{SystemTime, UNIX_EPOCH};
 use std::collections::hash_map::RandomState;
 use std::fmt;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::capability::{Selector, need};
 use crate::kernel::Effect;

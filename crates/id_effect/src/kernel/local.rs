@@ -48,7 +48,9 @@ use crate::capability::{HNil, Plucker};
 use crate::failure::Never;
 use crate::failure::{Cause, Defect, Exit};
 use crate::observability::{Span, SpanHook};
-use crate::runtime::{BlockOnInAsync, Executor, FiberContext, LocalBoxFuture, NotLocal, Runtime};
+use crate::runtime::{
+  BlockOnInAsync, BlockOnUnsupported, Executor, FiberContext, LocalBoxFuture, NotLocal, Runtime,
+};
 use crate::runtime::{finish_children, in_async_context, park_on};
 
 /// An erased `!Send` runloop value.
@@ -751,10 +753,17 @@ impl<A: 'static, E: 'static> LocalEffect<A, E, HNil> {
     }
     Ok(match self.node {
       LNode::Ready(r) => to_exit(r),
-      node => {
-        let exec = Arc::clone(Runtime::global().executor());
-        park_on(Self { node }.run_fiber(FiberContext::new_root(exec)))
+      // A wasm32 thread cannot park (ADR 0017 §1).
+      _ if cfg!(target_family = "wasm") => {
+        Exit::Failure(Cause::Die(Defect::new(BlockOnUnsupported.to_string())))
       }
+      node => match Runtime::try_global() {
+        Ok(rt) => {
+          let exec = Arc::clone(rt.executor());
+          park_on(Self { node }.run_fiber(FiberContext::new_root(exec)))
+        }
+        Err(e) => Exit::Failure(Cause::Die(Defect::new(e.to_string()))),
+      },
     })
   }
 

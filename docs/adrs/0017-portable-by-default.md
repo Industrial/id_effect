@@ -116,14 +116,22 @@ contain no tokio.
 
 ### 2. Clock
 
-- **Type.** `id_effect::time::Instant` is a newtype over `web_time::Instant`: `std` on native,
-  `performance.now()` on wasm32. `Executor::now()` returns it. Every `std::time::Instant` in core (21
-  files) is replaced. A dylint lint (`id_effect_lint`, `disallowed_types` in `clippy.toml`) bans
-  `std::time::Instant` in portable crates, so the replacement cannot drift.
+- **Type.** `id_effect::time::Instant` is a **type alias** for `web_time::Instant`: `performance.now()`
+  on wasm32. On every other target `web_time` re-exports `std::time::Instant`, so the alias *is* the
+  `std` type there. `Executor::now()` returns it, and every `std::time::Instant` in core is replaced
+  (22 files at e2, outside `compute/`, which e3 moves out). *(e2, 2026-11-21: an alias, not the
+  newtype first written here. The alias keeps the type identical on native, so `Executor::now()`
+  does not change type there and §7's break 2 disappears. The newtype bought nothing an alias
+  doesn't.)*
+- **Drift guard.** Because the alias equals `std::time::Instant` on native, clippy's
+  `disallowed_types` cannot tell them apart. The guard is a source scan, run by the portability job
+  (e9), for the calls that panic on wasm32: `Instant::now()` and `SystemTime::now()` on the
+  `std::time` types in portable crates. Naming `std::time::SystemTime` as a conversion type (as
+  `scheduling/datetime.rs` does for jiff) is fine.
 - **`TestExecutor`** keeps virtual time. Its `Instant` is the same type, advanced by
   `advance`. No test changes.
-- **Wall clock.** `SystemTime::now()` (`random.rs:148`) is replaced by `web_time::SystemTime`, and
-  the seed comes from getrandom (§4).
+- **Wall clock.** `SystemTime::now()` (`random.rs:148`) is replaced by `id_effect::time::SystemTime`
+  (`web_time::SystemTime`, `Date.now()` on wasm32).
 
 ### 3. Send
 
@@ -133,8 +141,8 @@ contain no tokio.
 - **`LocalEffect`** (exists at v0.13.0, `kernel/local.rs`) is the type for code that touches
   `JsValue` and other `!Send` handles. `spawn_local` on `id_effect_wasm` returns `Ok`. On
   `TokioExecutor` it stays what it is today.
-- **`std::thread::spawn` in `kernel/bind.rs`** is compiled only on `cfg(not(target_family = "wasm"))`.
-  On wasm32 that path runs on the installed executor.
+- **`std::thread::spawn` in `kernel/bind.rs`** is test code only (`#[cfg(test)]`, the interrupt
+  tests), so it needs no change. *(Found at e2.)*
 
 ### 4. Randomness
 
@@ -142,8 +150,12 @@ contain no tokio.
   `[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]` plus the cfg
   flag in `.cargo/config.toml` for that target. getrandom 0.2 (pulled in transitively) gets
   feature `js` under the same target table. uuid gets `js`.
-- **Seeding.** Core's `random.rs` seeds from getrandom on every target, instead of
-  `SystemTime ^ address`. Seeded test generators are unchanged.
+- **Seeding.** Core's `random.rs` keeps its 0.13.0 seed (OS-seeded `RandomState` hashing keys, the
+  thread id, a process counter and the wall clock), with the wall clock read through
+  `id_effect::time::SystemTime`. Core takes no getrandom dependency. Seeded test generators are
+  unchanged. *(e2, 2026-11-21: first written as "seeds from getrandom". Only the clock call
+  panicked on wasm32, and the seed is not used for security, so the smaller change was kept.
+  The getrandom backends above apply to the satellites, e5.)*
 
 ### 5. Marking
 
@@ -191,7 +203,8 @@ behaviour needs it. A sibling crate is used only where the native part brings a 
   path. The breaks that remain are:
   1. `compute` is off by default (`par`, `parallelism` and the compute fabric need `features =
      ["compute"]`);
-  2. `Executor::now()` returns `id_effect::time::Instant`, not `std::time::Instant`;
+  2. *(withdrawn at e2: `id_effect::time::Instant` is an alias that equals `std::time::Instant` on
+     native, so `Executor::now()` keeps its type there; §2)*;
   3. `default-features = false` users must install a runtime;
   4. paths that move out of a facade's re-exports, each listed in `docs/MIGRATING-0.13.1.md` with a
      sed rule.
