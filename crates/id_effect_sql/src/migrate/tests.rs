@@ -151,6 +151,68 @@ fn run_applies_pending_migrations_in_order_one_transaction_each() {
 }
 
 #[test]
+fn a_no_transaction_migration_runs_outside_and_is_recorded_under_the_lock() {
+  let test = client();
+  let m = Migrator::from_files([(
+    "0001_idx.sql",
+    "-- no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (id)",
+  )])
+  .unwrap();
+  assert!(m.migrations()[0].is_no_transaction());
+  assert_eq!(exit(m.run_on(db(&test))), Ok(vec![1]));
+  let sql = executed(&test);
+  assert_eq!(sql.len(), 3, "{sql:?}");
+  assert!(sql[1].contains("CREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (id)"));
+  assert_eq!(sql[2], m.insert_sql());
+  // The table; the pending check; the record. The script itself commits no transaction.
+  assert_eq!((test.commits(), test.rollbacks()), (3, 0));
+  let locks = test
+    .recorded_queries()
+    .iter()
+    .filter(|(sql, _)| sql == LOCK_SQL)
+    .count();
+  // Reading what is applied, the pending check and the record each take the lock.
+  assert_eq!(locks, 3);
+}
+
+#[test]
+fn a_no_transaction_migration_already_recorded_is_skipped() {
+  let test = client();
+  let m = Migrator::from_files([("0001_idx.sql", "-- no-transaction\nVACUUM")]).unwrap();
+  recorded(&test, &m, Some(m.migrations()[0].checksum()));
+  assert_eq!(exit(m.run_on(db(&test))), Ok(vec![]));
+  assert!(!executed(&test).iter().any(|s| s.contains("VACUUM")));
+}
+
+#[test]
+fn a_no_transaction_down_script_runs_outside_a_transaction() {
+  let test = client();
+  let m = Migrator::from_files([
+    (
+      "0001_idx.up.sql",
+      "-- no-transaction\nCREATE INDEX CONCURRENTLY IF NOT EXISTS i ON t (id)",
+    ),
+    (
+      "0001_idx.down.sql",
+      "-- no-transaction\nDROP INDEX CONCURRENTLY IF EXISTS i",
+    ),
+  ])
+  .unwrap();
+  let sum = m.migrations()[0].checksum().to_vec();
+  applied(&test, &m, vec![applied_row(1, &sum)]);
+  recorded(&test, &m, Some(&sum));
+  test.script_execute(m.delete_sql(), 1);
+  assert_eq!(exit(m.revert_on(db(&test), 1)), Ok(vec![1]));
+  let sql = executed(&test);
+  assert!(
+    sql
+      .iter()
+      .any(|s| s.contains("DROP INDEX CONCURRENTLY IF EXISTS i"))
+  );
+  assert_eq!(sql.last(), Some(&m.delete_sql()));
+}
+
+#[test]
 fn run_skips_what_is_applied() {
   let test = client();
   let m = migrator();

@@ -129,6 +129,9 @@ impl From<SqlValue> for Value {
       SqlValue::Time(t) => t.into(),
       SqlValue::Decimal(d) => d.into(),
       SqlValue::Json(j) => j.into(),
+      // sea-query is built without its pg array and vector values: these go in as their text
+      // form (`{1,2}`, `[0.5,1]`), so cast the placeholder in SQL (`$1::int4[]`, `$1::vector`).
+      SqlValue::Array(_) | SqlValue::Vector(_) => v.render().into(),
     }
   }
 }

@@ -112,6 +112,11 @@ required-features = ["pg"]
 name = "migrate"
 required-features = ["migrate", "pg"]
 
+# e10 (0.13.1): arrays, pgvector, no-transaction migrations, COPY, TimescaleDB (containers).
+[[test]]
+name = "pg_extensions"
+required-features = ["migrate", "pg"]
+
 [[test]]
 name = "query"
 required-features = ["query"]

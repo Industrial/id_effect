@@ -18,6 +18,7 @@
 
 mod client;
 mod config;
+mod copy;
 mod datetime;
 mod error;
 mod pool_key;
@@ -30,6 +31,7 @@ pub use client::PgSqlClient;
 pub use config::{
   PgPoolConfig, PgRootCert, PgTlsMode, pg_pool_from_config, pg_pool_from_config_lazy,
 };
+pub use copy::COPY_BATCH_ROWS;
 pub use error::PgSqlError;
 pub use pool_key::{PgPool, PgPoolEnv, provide_pg_pool};
 pub use providers::{PgSqlEnv, provide_pg_sql_client};

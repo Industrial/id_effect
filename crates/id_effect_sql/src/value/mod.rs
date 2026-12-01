@@ -32,13 +32,15 @@ use id_effect::schema::Unknown;
 
 use crate::error::SqlError;
 
+mod array;
 mod encode;
 
+pub use array::{SqlArray, SqlElement, Vector};
 pub use encode::Json;
 
 /// One typed SQL value: a bound parameter or a decoded column value.
 ///
-/// Non-exhaustive (arrays, unsigned 64-bit and intervals may be added). `PartialEq` only: the
+/// Non-exhaustive (unsigned 64-bit and intervals may be added). `PartialEq` only: the
 /// float variants have no total equality.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -76,6 +78,12 @@ pub enum SqlValue {
   Decimal(rust_decimal::Decimal),
   /// JSON (pg `JSON` and `JSONB`).
   Json(serde_json::Value),
+  /// A one-dimensional array with its element type (pg `INT4[]`, `TEXT[]`, …). PostgreSQL only;
+  /// MySQL and SQLite refuse it.
+  Array(SqlArray),
+  /// A pgvector `vector` (single-precision embedding). PostgreSQL with the `vector` extension
+  /// only.
+  Vector(Vec<f32>),
 }
 
 /// The type of a [`SqlValue`] (one per variant), and the portable type of a column.
@@ -114,6 +122,10 @@ pub enum SqlType {
   Decimal,
   /// [`SqlValue::Json`].
   Json,
+  /// [`SqlValue::Array`] (its element type is [`SqlArray::element`]).
+  Array,
+  /// [`SqlValue::Vector`].
+  Vector,
 }
 
 impl SqlValue {
@@ -136,6 +148,8 @@ impl SqlValue {
       SqlValue::Time(_) => SqlType::Time,
       SqlValue::Decimal(_) => SqlType::Decimal,
       SqlValue::Json(_) => SqlType::Json,
+      SqlValue::Array(_) => SqlType::Array,
+      SqlValue::Vector(_) => SqlType::Vector,
     }
   }
 
@@ -167,6 +181,10 @@ impl SqlValue {
       SqlValue::F64(x) => Unknown::F64(*x),
       SqlValue::Bytes(b) => Unknown::Array(b.iter().map(|&x| Unknown::I64(i64::from(x))).collect()),
       SqlValue::Json(j) => json_to_unknown(j),
+      SqlValue::Array(a) => Unknown::Array(a.items().iter().map(SqlValue::to_unknown).collect()),
+      SqlValue::Vector(v) => {
+        Unknown::Array(v.iter().map(|x| Unknown::F64(f64::from(*x))).collect())
+      }
       other => Unknown::String(other.render()),
     }
   }
@@ -191,6 +209,8 @@ impl SqlValue {
       SqlValue::Time(t) => t.to_string(),
       SqlValue::Decimal(d) => d.to_string(),
       SqlValue::Json(j) => j.to_string(),
+      SqlValue::Array(a) => a.render(),
+      SqlValue::Vector(v) => array::render_vector(v),
     }
   }
 }

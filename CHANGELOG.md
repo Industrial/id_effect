@@ -40,6 +40,21 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   that needs a fiber and finds no runtime returns a `NoRuntimeInstalled` defect. On wasm32 it
   returns a `BlockOnUnsupported` defect, because a browser thread cannot park; use
   `Runtime::run(..).await` there.
+- `id_effect_sql` PostgreSQL extensions (e10):
+  - `SqlValue::Array(SqlArray)` (one-dimensional arrays such as `INT4[]` and `TEXT[]`, NULL items
+    included; the array carries its element type, so an empty array binds too) and
+    `SqlValue::Vector(Vec<f32>)` (pgvector), with the `SqlArray`, `SqlElement` and `Vector`
+    conversions. Binding a vector where the `vector` extension is missing fails with the new
+    `SqlError::ExtensionMissing { extension }`. MySQL and SQLite refuse both values.
+  - `-- no-transaction` migrations, up and down: the statements run outside a transaction
+    (`CREATE INDEX CONCURRENTLY`), and the version is still checked and recorded under the
+    advisory lock. Such scripts get no rollback and no mutual exclusion while they run, so write
+    them idempotently (`IF NOT EXISTS`).
+  - `PgSqlClient::copy_in(table, columns, Stream<Vec<SqlValue>, SqlError>)`: `COPY … FROM STDIN`
+    in batches of `COPY_BATCH_ROWS`, pulling the next batch only once the previous one is sent.
+    A failing stream or an interruption aborts the copy.
+- `id_effect_test`: `Postgres::pgvector()` (`pgvector/pgvector:pg17`), `Postgres::timescaledb()`
+  (`timescale/timescaledb:latest-pg17`) and `Postgres::repository(..)`.
 - `id_effect_compute` (e3, native): the Compute Fabric's crate. Depending on it turns on
   `id_effect`'s `compute` feature, and it re-exports the Fabric API (`ComputeFabric`,
   `AdmissionController`, `install_fabric`, `should_parallelize`, …).
