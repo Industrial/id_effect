@@ -1,27 +1,29 @@
 //! The host: one `id_effect_axum::route::Router` serving
 //!
-//! - `GET /` — the Leptos page, server-rendered by `leptos_axum` (**public**);
-//! - `GET /pkg/{*file}` — the wasm bundle the hydration script loads (**public**);
+//! - `GET /` — the Dioxus page, server-rendered by dioxus-server's renderer (**public**);
+//! - `GET /pkg/{*file}` — the wasm bundle the page's module script loads (**public**);
 //! - `GET /recipe.css` — the stylesheet (**public**);
 //! - `POST /rpc` — the [`Notes`](crate::rpc::Notes) procedures (**guarded** by
 //!   [`ServiceToken`](crate::rpc::ServiceToken));
 //!
 //! behind `SecurityLayer::recommended`: CSRF on every unsafe method (the page's server-side RPC
 //! calls carry a bearer token and no cookie, so `csrf_exempt_bearer` lets exactly those through),
-//! the recommended security headers, and a nonce CSP whose nonce Leptos puts on its inline
-//! scripts. Anything else is a `404` (the typed router's deny-by-default layer). No
-//! `dangerous_*` opt-out is taken.
+//! the recommended security headers, and a nonce CSP whose nonce is on every script of the page.
+//! Anything else is a `404` (the typed router's deny-by-default layer). No `dangerous_*` opt-out
+//! is taken, and no Dioxus server function is registered: `serve_dioxus_application` (which
+//! would add a catch-all fallback and the server-function routes) is deliberately not used.
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::Request;
-use axum::http::{HeaderValue, Method, Uri, header};
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, get_service};
 use axum::{Extension, Router as AxumRouter};
+use dioxus::server::{FullstackState, ServeConfig};
 use id_effect::{DynEnv, HNil};
 use id_effect_axum::route::{Endpoint, Public, RouteInfo, Router};
 use id_effect_axum::server::security::{
@@ -32,15 +34,12 @@ use id_effect_config::SecretString;
 use id_effect_platform::http::{HttpClientConfig, HttpClientService, ReqwestHttpClient};
 use id_effect_rpc::RpcClient;
 use id_effect_rpc::service::{HttpHeaderError, HttpTransport};
-use leptos::config::LeptosOptions;
-use leptos::nonce::Nonce;
-use leptos::prelude::provide_context;
 
-use crate::app::{NOTES_UNAVAILABLE, NotesView, shell};
+use crate::app::{App, NOTES_UNAVAILABLE, NotesView};
 use crate::rpc::{ExpectedToken, NoteStore, NotesClient, NotesService};
 
-/// The wasm-bindgen output name: `/pkg/leptos_ssr.js` and `/pkg/leptos_ssr_bg.wasm`.
-pub const OUTPUT_NAME: &str = "leptos_ssr";
+/// The wasm-bindgen output name: `/pkg/dioxus_recipe.js` and `/pkg/dioxus_recipe_bg.wasm`.
+pub const OUTPUT_NAME: &str = "dioxus_recipe";
 
 /// The directory under the site root holding the wasm bundle (`/pkg/…`).
 pub const PKG_DIR: &str = "pkg";
@@ -48,11 +47,17 @@ pub const PKG_DIR: &str = "pkg";
 /// Where the stylesheet is served.
 pub const STYLESHEET_PATH: &str = "/recipe.css";
 
+/// The page title.
+pub const TITLE: &str = "Notes — id_effect + Dioxus";
+
 /// The stylesheet (a file in the crate, served from memory).
 const STYLESHEET: &str = include_str!("../assets/recipe.css");
 
 /// How long one server-side RPC call may take before the page renders without its data.
 pub const RPC_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The largest page the renderer may produce (the whole document is buffered to stamp nonces).
+const MAX_PAGE_BYTES: usize = 4 * 1024 * 1024;
 
 /// What the host needs.
 #[derive(Clone, Debug)]
@@ -90,7 +95,7 @@ impl std::fmt::Display for RecipeError {
 impl std::error::Error for RecipeError {}
 
 /// The `Notes` client the page renders with: the generated [`NotesClient`] over HTTP, carrying
-/// the service token as `Authorization: Bearer`. Provided to Leptos as context per request.
+/// the service token as `Authorization: Bearer`. Provided to Dioxus as root context.
 #[derive(Clone, Debug)]
 pub struct NotesApi {
   client: Arc<NotesClient<HttpTransport>>,
@@ -131,7 +136,7 @@ impl NotesApi {
       .await
       .into_result()
       .map_err(|cause| {
-        eprintln!("leptos_ssr: Notes.list failed: {cause:?}");
+        eprintln!("dioxus_recipe: Notes.list failed: {cause:?}");
         NOTES_UNAVAILABLE.to_owned()
       })
   }
@@ -148,15 +153,6 @@ fn rpc_host(url: &str) -> Result<String, RecipeError> {
   uri.host().map(str::to_owned).ok_or_else(invalid)
 }
 
-/// The Leptos options for `site_root`: output name [`OUTPUT_NAME`], bundle under [`PKG_DIR`].
-pub fn leptos_options(site_root: &Path) -> LeptosOptions {
-  LeptosOptions::builder()
-    .output_name(OUTPUT_NAME)
-    .site_root(site_root.to_string_lossy().into_owned())
-    .site_pkg_dir(PKG_DIR)
-    .build()
-}
-
 /// The CSP: [`ContentSecurityPolicy::recommended`] (`script-src 'self' 'nonce-…'`,
 /// `default-src 'self'`, `object-src 'none'`, …) plus `'wasm-unsafe-eval'`, which browsers
 /// require before they compile WebAssembly under a CSP. It admits wasm compilation only — not
@@ -165,14 +161,93 @@ pub fn content_security_policy() -> ContentSecurityPolicy {
   ContentSecurityPolicy::recommended().script_src(&["'wasm-unsafe-eval'"])
 }
 
+/// The Dioxus renderer of the page: dioxus-server's SSR pool for [`App`], with the [`NotesApi`]
+/// as root context. Streaming stays off (the default), so every `use_server_future` resolves
+/// before the HTML is produced.
+#[derive(Clone)]
+pub struct PageRenderer {
+  state: FullstackState,
+}
+
+impl PageRenderer {
+  /// A renderer whose pages load their notes through `api`.
+  pub fn new(api: NotesApi) -> Self {
+    // `ServeConfig::new()` would look for a `dx`-built `public/index.html`; the recipe writes
+    // its own document around the rendered body instead ([`document`]).
+    let config = ServeConfig::builder().context(api);
+    Self {
+      state: FullstackState::new(config, App),
+    }
+  }
+
+  /// Render the page for `request` and wrap it in the document, every script carrying `nonce`.
+  pub async fn render(&self, nonce: CspNonce, request: Request) -> Response {
+    let rendered = FullstackState::render_handler(State(self.state.clone()), request).await;
+    let (parts, body) = rendered.into_parts();
+    let html = match axum::body::to_bytes(body, MAX_PAGE_BYTES).await {
+      Ok(bytes) if parts.status.is_success() => String::from_utf8(bytes.to_vec()).ok(),
+      _ => None,
+    };
+    match html.and_then(|html| document(&html, nonce.as_str())) {
+      Some(page) => (
+        [(
+          header::CONTENT_TYPE,
+          HeaderValue::from_static("text/html; charset=utf-8"),
+        )],
+        page,
+      )
+        .into_response(),
+      None => {
+        eprintln!("dioxus_recipe: the page did not render ({})", parts.status);
+        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+      }
+    }
+  }
+}
+
+/// The HTML document around what Dioxus rendered: our `<head>` (title, stylesheet) and the
+/// rendered `<body>` content — `<div id="main">` with the pre-rendered app, the hydration data
+/// script and Dioxus's streaming bootstrap — followed by the module script that loads
+/// `/pkg/dioxus_recipe.js` and its wasm and calls [`crate::hydrate`].
+///
+/// dioxus-server 0.7 writes its two inline scripts without a nonce attribute and has no hook to
+/// add one, so every `<script` start tag of the rendered fragment gets this response's nonce.
+/// Untrusted text cannot forge such a tag: Dioxus escapes `<` in text and attribute values.
+/// `None` when `rendered` is not a whole document.
+pub fn document(rendered: &str, nonce: &str) -> Option<String> {
+  let head = between(rendered, "<head>", "</head>")?;
+  let body = between(rendered, "<body>", "</body>")?;
+  let nonce_attr = format!(" nonce=\"{nonce}\"");
+  let stamp = |fragment: &str| fragment.replace("<script", &format!("<script{nonce_attr}"));
+  Some(format!(
+    "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n\
+     <meta charset=\"utf-8\" />\n\
+     <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
+     <title>{TITLE}</title>\n\
+     <link rel=\"stylesheet\" href=\"{STYLESHEET_PATH}\" />\n\
+     {head}\n</head>\n<body>\n{body}\n\
+     <script type=\"module\"{nonce_attr}>import init, {{ hydrate }} from \"/{PKG_DIR}/{OUTPUT_NAME}.js\"; \
+     await init({{ module_or_path: \"/{PKG_DIR}/{OUTPUT_NAME}_bg.wasm\" }}); hydrate();</script>\n\
+     </body>\n</html>\n",
+    head = stamp(head.trim()),
+    body = stamp(body.trim()),
+  ))
+}
+
+/// The text between the first `open` and the last `close` of `html`.
+fn between<'a>(html: &'a str, open: &str, close: &str) -> Option<&'a str> {
+  let start = html.find(open)? + open.len();
+  let end = html.rfind(close)?;
+  (start <= end).then(|| &html[start..end])
+}
+
 /// The typed routes (before the security layer): pages and assets public, the RPC procedures
 /// guarded. Exposed so tests can read its access report.
 pub fn routes(config: &RecipeConfig, store: NoteStore, api: NotesApi) -> Router<DynEnv> {
-  let options = leptos_options(&config.site_root);
+  let renderer = PageRenderer::new(api);
   let page = move |nonce: CspNonce, request: Request| {
-    let options = options.clone();
-    let api = api.clone();
-    async move { render_page(options, api, nonce, request).await }
+    let renderer = renderer.clone();
+    async move { renderer.render(nonce, request).await }
   };
   NotesService::mount(Router::new(), store)
     .route(public(Method::GET, "/", get(page)))
@@ -186,9 +261,6 @@ pub fn routes(config: &RecipeConfig, store: NoteStore, api: NotesApi) -> Router<
 
 /// The whole application: [`routes`] with the expected service token and the secure stack.
 pub fn app(config: &RecipeConfig, store: NoteStore) -> Result<AxumRouter, RecipeError> {
-  // Leptos spawns its resource futures on a global executor: tokio's, the one the host runs
-  // on. Set once per process; a second call keeps the first.
-  let _ = any_spawner::Executor::init_tokio();
   let api = NotesApi::connect(&config.rpc_url, config.service_token.clone())?;
   let security = SecurityLayer::recommended(CookieKey::generate())
     // The renderer's RPC calls: bearer token, no cookie (a browser cannot forge those).
@@ -227,24 +299,6 @@ fn public(
   handler: axum::routing::MethodRouter<DynEnv>,
 ) -> Endpoint<DynEnv, Public> {
   Endpoint::from_parts(RouteInfo::new(method, path), handler).public()
-}
-
-/// Render the page with Leptos: every resource resolves first (`render_app_async`), then the
-/// whole document is sent. Leptos gets this request's CSP nonce and the [`NotesApi`].
-async fn render_page(
-  options: LeptosOptions,
-  api: NotesApi,
-  nonce: CspNonce,
-  request: Request,
-) -> Response {
-  let nonce: Arc<str> = Arc::from(nonce.as_str());
-  let context = move || {
-    provide_context(api.clone());
-    // Replaces the nonce leptos_axum generated: Leptos must use the one in the CSP header.
-    provide_context(Nonce::from_value(Arc::clone(&nonce)));
-  };
-  let render = leptos_axum::render_app_async_with_context(context, move || shell(options.clone()));
-  render(request).await.into_response()
 }
 
 async fn stylesheet() -> Response {

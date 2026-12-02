@@ -84,7 +84,7 @@ impl NoteStore {
   /// The notes the demo server starts with.
   pub fn seeded() -> Self {
     Self::with_titles([
-      "Rendered by Leptos on the id_effect host",
+      "Rendered by Dioxus on the id_effect host",
       "Loaded through the generated NotesClient",
       "Hydrated in the browser by the wasm build",
     ])
