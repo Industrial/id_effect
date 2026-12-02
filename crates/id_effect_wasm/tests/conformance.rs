@@ -3,10 +3,17 @@
 //! or `GECKODRIVER=geckodriver` (the runner is set in `.cargo/config.toml`).
 #![cfg(target_arch = "wasm32")]
 
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use id_effect::testing::conformance;
-use id_effect::{AlreadyInstalled, Cause, Effect, Exit, Never, Runtime, sleep, succeed};
+use id_effect::{
+  AlreadyInstalled, Cause, Effect, Executor, Exit, LocalEffect, Never, Runtime, sleep, succeed,
+};
+use id_effect_wasm::WasmExecutor;
 use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 
 wasm_bindgen_test_configure!(run_in_browser);
@@ -57,6 +64,54 @@ async fn timeout_cuts_slow_effects_and_keeps_fast_ones() {
     conformance::timeout_cuts_slow_effects_and_keeps_fast_ones(&id_effect_wasm::runtime()).await,
     Ok(())
   );
+}
+
+#[wasm_bindgen_test]
+async fn a_local_effect_runs_on_the_browser_thread_with_non_send_state() {
+  // `spawn_local` always has a worker here: the one browser thread runs every fiber.
+  let exec: Arc<dyn Executor> = Arc::new(WasmExecutor);
+  let count = Rc::new(Cell::new(0_u8));
+  let c2 = Rc::clone(&count);
+  let local = LocalEffect::<(), Never>::sleep(Duration::from_millis(5)).map(move |()| {
+    c2.set(c2.get() + 1);
+    40
+  });
+  let send: Effect<u8, Never> = local.run_on_local(&exec).expect("a local worker");
+  assert_eq!(
+    id_effect_wasm::runtime().run(send.map(|n| n + 2)).await,
+    Exit::Success(42)
+  );
+  assert_eq!(count.get(), 1);
+}
+
+#[wasm_bindgen_test]
+async fn dropping_a_local_effect_interrupts_its_worker() {
+  let exec: Arc<dyn Executor> = Arc::new(WasmExecutor);
+  let finalized = Rc::new(Cell::new(false));
+  let f2 = Rc::clone(&finalized);
+  let local = LocalEffect::<(), Never>::sleep(Duration::from_secs(3600))
+    .ensuring(LocalEffect::sync(move || f2.set(true)));
+  let send = local.run_on_local(&exec).expect("a local worker");
+  // Let the worker start and suspend on its timer, then drop the only handle to it.
+  gloo_timers::future::sleep(Duration::from_millis(5)).await;
+  assert!(!finalized.get());
+  drop(send);
+  for _ in 0..50 {
+    if finalized.get() {
+      break;
+    }
+    gloo_timers::future::sleep(Duration::from_millis(2)).await;
+  }
+  assert!(finalized.get(), "the interrupted worker ran its finalizer");
+}
+
+#[wasm_bindgen_test]
+fn spawn_blocking_runs_the_closure_inline() {
+  // No thread to hand it to: the closure has run by the time `spawn_blocking` returns.
+  let ran = Arc::new(AtomicBool::new(false));
+  let r2 = Arc::clone(&ran);
+  WasmExecutor.spawn_blocking(Box::new(move || r2.store(true, Ordering::SeqCst)));
+  assert!(ran.load(Ordering::SeqCst));
 }
 
 #[wasm_bindgen_test]

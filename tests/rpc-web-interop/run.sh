@@ -51,7 +51,7 @@ for browser in $BROWSERS; do
     command -v "$driver" >/dev/null || { echo "rpc-web-interop: $driver not on PATH" >&2; exit 1; }
     log="$WORK/$browser.log"
     echo "rpc-web-interop: $browser"
-    env "$var=$driver" cargo test -p rpc_web_interop --target wasm32-unknown-unknown --test browser \
+    env "$var=$driver" cargo test -p rpc_web_interop --target wasm32-unknown-unknown --test browser --test faults \
         2>&1 | tee "$log"
     # The runner prints `test result: ok. N passed`; a build without the URL would pass vacuously.
     grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$log" \

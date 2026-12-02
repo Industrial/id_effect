@@ -128,7 +128,8 @@ struct Conn {
   socket: SendWrapper<WebSocket>,
   _handlers: SendWrapper<Handlers>,
   /// Where the `hello` frames of this socket go (the handshake and a resume wait on them).
-  hellos: mpsc::UnboundedSender<Hello>,
+  /// Dropped when the socket is let go of, so a wait for a `hello` that never came ends.
+  hellos: Option<mpsc::UnboundedSender<Hello>>,
 }
 
 impl Conn {
@@ -224,7 +225,7 @@ impl Shared {
         _message: on_message,
         _close: on_close,
       }),
-      hellos,
+      hellos: Some(hellos),
     });
     Ok(rx)
   }
@@ -255,8 +256,10 @@ impl Shared {
   /// Let go of the socket: the calls that do not resume end (their mailbox closes), the
   /// resumable ones wait for [`WebWsClient::reconnect`].
   fn detach(&self, state: &mut State) {
-    if let Some(conn) = state.conn.take() {
+    if let Some(mut conn) = state.conn.take() {
       conn.shut();
+      // A `connect` or `reconnect` still waiting for this socket's `hello` gets `None`.
+      conn.hellos = None;
       // Maybe inside one of its own handlers: drop it later.
       state.graveyard.push(conn);
     }
@@ -304,8 +307,8 @@ fn route(state: &mut State, frame: Frame) {
           .and_then(|payload| serde_json::from_value::<Hello>(payload).ok());
         if let Some(hello) = hello {
           state.hello = Some(hello.clone());
-          if let Some(conn) = &state.conn {
-            let _ = conn.hellos.send(hello);
+          if let Some(hellos) = state.conn.as_ref().and_then(|c| c.hellos.as_ref()) {
+            let _ = hellos.send(hello);
           }
         }
       }

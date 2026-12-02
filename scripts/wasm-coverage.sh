@@ -4,7 +4,9 @@
 # Browser-only code (id_effect_wasm, id_effect_platform_web, id_effect_rpc_client's transport-web,
 # examples/wasm-counter, tests/rpc-web-interop) is compiled natively but only executed by the
 # wasm-bindgen-test suites, so the native lcov (scripts/llvm-cov-nextest.sh) counts it as missed.
-# This script measures it where it runs: in headless Chrome.
+# This script measures it where it runs: in headless Chrome and Firefox (`WASM_COV_BROWSERS`,
+# default `chrome firefox`; the profiles of both are merged, so a branch only one browser takes,
+# such as Firefox opening a WebSocket whose server picked no subprotocol, is counted).
 #
 # Mechanism: wasm-bindgen-test's experimental coverage (wasm-bindgen guide, "wasm-bindgen-test >
 # Coverage", https://wasm-bindgen.github.io/wasm-bindgen/wasm-bindgen-test/coverage.html; needs
@@ -15,9 +17,10 @@
 # per test binary to LLVM_PROFILE_FILE, which cargo-llvm-cov sets and later merges and reports.
 #
 # Needs: a nightly rustc with the llvm-tools component, the wasm32-unknown-unknown target,
-# cargo-llvm-cov, wasm-bindgen-cli at the Cargo.lock pin, chromedriver + Chrome/Chromium, and a
-# clang/llvm-ar that can target wasm32 (devenv: WASM_COV_LLVM_BIN, LLVM 22 like the nightly; CI:
-# the runner's clang/llvm-ar). Run inside `devenv shell`:
+# cargo-llvm-cov, wasm-bindgen-cli at the Cargo.lock pin, chromedriver + Chrome/Chromium and
+# geckodriver + Firefox (for the browsers asked for), and a clang/llvm-ar that can target wasm32
+# (devenv: WASM_COV_LLVM_BIN, LLVM 22 like the nightly; CI: the runner's clang/llvm-ar). Run
+# inside `devenv shell`:
 #   bash scripts/wasm-coverage.sh               # writes lcov-wasm.info
 #   WASM_COV_OUT=path.info bash scripts/wasm-coverage.sh
 set -euo pipefail
@@ -33,7 +36,15 @@ if [ -n "${WASM_COV_LLVM_BIN:-}" ]; then
     export PATH="$WASM_COV_LLVM_BIN:$PATH"
 fi
 command -v clang >/dev/null || { echo "wasm-coverage: clang not on PATH (minicov needs it)" >&2; exit 1; }
-command -v chromedriver >/dev/null || { echo "wasm-coverage: chromedriver not on PATH" >&2; exit 1; }
+BROWSERS="${WASM_COV_BROWSERS:-chrome firefox}"
+for browser in $BROWSERS; do
+    case "$browser" in
+        chrome) driver=chromedriver ;;
+        firefox) driver=geckodriver ;;
+        *) echo "wasm-coverage: unknown browser $browser" >&2; exit 2 ;;
+    esac
+    command -v "$driver" >/dev/null || { echo "wasm-coverage: $driver not on PATH" >&2; exit 1; }
+done
 rustc -vV | grep -q '^release: .*nightly' \
     || { echo "wasm-coverage: needs a nightly rustc (-Zno-profiler-runtime); got $(rustc -V)" >&2; exit 1; }
 
@@ -41,8 +52,7 @@ rustc -vV | grep -q '^release: .*nightly' \
 # upload adds browser hits to these files without touching what the native upload measures.
 INCLUDE_REGEX='^(crates/id_effect_wasm/|crates/id_effect_platform_web/|crates/id_effect_rpc_client/src/transport/web/|examples/wasm-counter/|tests/rpc-web-interop/)'
 
-export CHROMEDRIVER=chromedriver
-unset GECKODRIVER
+unset CHROMEDRIVER GECKODRIVER
 # The instrumented modules are larger and slower to load; under load the runner's default
 # timeout reported "Failed to detect test as having been run" for wasm-counter.
 export WASM_BINDGEN_TEST_TIMEOUT="${WASM_BINDGEN_TEST_TIMEOUT:-120}"
@@ -59,14 +69,8 @@ target=wasm32-unknown-unknown
 
 cargo llvm-cov clean --workspace
 
-# Integration-test targets only (`--test`): the suites live there, and the lib unit-test
-# binaries hold no wasm-bindgen tests (so no minicov, so no profile).
-cargo llvm-cov test --no-report --locked --target "$target" -p id_effect_wasm --test conformance
-cargo llvm-cov test --no-report --locked --target "$target" -p id_effect_platform_web --test browser
-cargo llvm-cov test --no-report --locked --target "$target" -p wasm_counter --test counter
-
-# rpc-web-interop: the native server (plain build, not instrumented) and the wasm client suite
-# with its URL compiled in, as tests/rpc-web-interop/run.sh does.
+# rpc-web-interop: the native server (plain build, not instrumented) for the wasm client suites,
+# their URL compiled in, as tests/rpc-web-interop/run.sh does.
 native_target_dir="$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)"
 cargo build --locked -p rpc_web_interop --bin rpc-web-interop-server
 url_file="$WORK/url.$$"
@@ -87,10 +91,24 @@ done
 [ -s "$url_file" ] || { echo "wasm-coverage: the interop server did not start" >&2; exit 1; }
 ID_EFFECT_RPC_INTEROP_URL="$(cat "$url_file")"
 export ID_EFFECT_RPC_INTEROP_URL
-log="$WORK/rpc-web-interop.log"
-cargo llvm-cov test --no-report --locked --target "$target" -p rpc_web_interop --test browser 2>&1 | tee "$log"
-grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$log" \
-    || { echo "wasm-coverage: no passing rpc-web-interop tests" >&2; exit 1; }
+# The test targets that hold wasm-bindgen tests, by name: a unit-test binary without any links no
+# minicov and records no profile. The runner writes one profile per run (its pid in the name),
+# so the browsers' profiles add up.
+for browser in $BROWSERS; do
+    case "$browser" in
+        chrome) driver_env=CHROMEDRIVER=chromedriver ;;
+        firefox) driver_env=GECKODRIVER=geckodriver ;;
+    esac
+    echo "wasm-coverage: $browser"
+    suite() { env "$driver_env" cargo llvm-cov test --no-report --locked --target "$target" "$@"; }
+    suite -p id_effect_wasm --test conformance
+    suite -p id_effect_platform_web --lib --test browser --test worker
+    suite -p wasm_counter --test counter
+    log="$WORK/rpc-web-interop.$browser.log"
+    suite -p rpc_web_interop --test browser --test faults 2>&1 | tee "$log"
+    grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$log" \
+        || { echo "wasm-coverage: no passing rpc-web-interop tests in $browser" >&2; exit 1; }
+done
 cleanup
 trap - EXIT
 
@@ -107,12 +125,15 @@ awk -v root="$ROOT/" -v re="$INCLUDE_REGEX" '
     keep { print }
 ' "$raw" > "$OUT"
 
-# Per-path summary (lines found / hit), for the log.
+# Per-path summary of the `DA` lines (the ones Codecov reads; a hit count above 0 is covered),
+# then the lines no browser run reached.
 awk '
     /^SF:/ { f = substr($0, 4); split(f, p, "/"); key = p[1] "/" p[2]
-             if (f ~ /^crates\/id_effect_rpc_client\/src\/transport\/web\//) key = "crates/id_effect_rpc_client/src/transport/web" }
-    /^LF:/ { lf[key] += substr($0, 4); tlf += substr($0, 4) }
-    /^LH:/ { lh[key] += substr($0, 4); tlh += substr($0, 4) }
+             if (f ~ /^crates\/id_effect_rpc_client\/src\/transport\/web\//) key = "crates/id_effect_rpc_client/src/transport/web"
+             missed = "" }
+    /^DA:/ { split(substr($0, 4), d, ","); lf[key]++; tlf++
+             if (d[2] > 0) { lh[key]++; tlh++ } else missed = missed " " d[1] }
+    /^end_of_record/ { if (missed != "") printf "wasm-coverage:   missed %s:%s\n", f, missed }
     END {
         for (k in lf) printf "wasm-coverage: %-50s %5d/%-5d lines %6.2f%%\n", k, lh[k], lf[k], (lf[k] ? 100 * lh[k] / lf[k] : 0)
         printf "wasm-coverage: %-50s %5d/%-5d lines %6.2f%%\n", "TOTAL", tlh, tlf, (tlf ? 100 * tlh / tlf : 0)

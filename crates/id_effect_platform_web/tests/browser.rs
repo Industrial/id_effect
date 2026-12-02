@@ -101,6 +101,29 @@ async fn the_default_policy_refuses_other_schemes_and_private_literal_ips() {
 }
 
 #[wasm_bindgen_test]
+async fn the_default_client_is_the_guarded_one() {
+  let client = FetchHttpClient::default();
+  assert_eq!(client.policy(), Some(&SsrfPolicy::default()));
+  let msg = invalid_request(run(client.execute(HttpRequest::get("data:,x"))).await);
+  assert!(msg.contains("SSRF"), "{msg}");
+}
+
+#[wasm_bindgen_test]
+async fn a_rejected_fetch_is_an_invalid_request_naming_fetch() {
+  // Port 1 is on every browser's blocked-port list: `fetch` rejects without connecting, the
+  // same way it does for a network error or a CORS refusal.
+  let client = FetchHttpClient::dangerous_unguarded();
+  let msg = invalid_request(run(client.execute(HttpRequest::get("http://127.0.0.1:1/"))).await);
+  assert!(
+    msg.starts_with("fetch: ") && msg.len() > "fetch: ".len(),
+    "{msg}"
+  );
+  let msg =
+    invalid_request(run(client.execute_stream(HttpRequest::get("http://127.0.0.1:1/"))).await);
+  assert!(msg.starts_with("fetch: "), "{msg}");
+}
+
+#[wasm_bindgen_test]
 async fn relative_urls_are_resolved_against_the_page_and_checked() {
   // The test page is served from the runner's loopback origin.
   let msg =

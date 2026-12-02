@@ -710,7 +710,8 @@ jobs:
         run: bash tests/rpc-web-interop/run.sh
   # ──────────────────────────────────────────────────────────────────────────
   # Browser coverage: the browser suites above, instrumented (wasm-bindgen-test's experimental
-  # coverage: nightly rustc, -Cinstrument-coverage, minicov, cargo-llvm-cov), in headless Chrome.
+  # coverage: nightly rustc, -Cinstrument-coverage, minicov, cargo-llvm-cov), in headless Chrome
+  # and Firefox (their profiles merged: some branches only one browser takes).
   # scripts/wasm-coverage.sh writes lcov-wasm.info for the browser-only paths (id_effect_wasm,
   # id_effect_platform_web, rpc_client's transport/web), uploaded with flag `wasm`; Codecov merges
   # it with the Coverage job's upload for the same commit, so those lines count where they run.
@@ -743,13 +744,17 @@ jobs:
         uses: taiki-e/install-action@ab6895351a88b908e96a4697860d4ffea5e57dbe # v2.87.27
         with:
           tool: wasm-bindgen@0.2.129,cargo-llvm-cov
-      - name: Browser, driver and the wasm32 C toolchain (minicov)
+      - name: Browsers, drivers and the wasm32 C toolchain (minicov)
         run: |
           set -euo pipefail
-          echo "${CHROMEWEBDRIVER:-}" >> "$GITHUB_PATH"
-          export PATH="${CHROMEWEBDRIVER:-}:$PATH"
+          for dir in "${CHROMEWEBDRIVER:-}" "${GECKOWEBDRIVER:-}"; do
+            if [ -n "$dir" ]; then echo "$dir" >> "$GITHUB_PATH"; fi
+          done
+          export PATH="${CHROMEWEBDRIVER:-}:${GECKOWEBDRIVER:-}:$PATH"
           google-chrome --version
           chromedriver --version
+          firefox --version
+          geckodriver --version
           # minicov's build script runs a bare `clang` (the image's) and archives with llvm-ar
           # (the image ships it versioned, llvm-ar-NN). An older clang than the nightly's LLVM is
           # fine here: it only compiles the profiler runtime, whose raw-profile format is fixed by

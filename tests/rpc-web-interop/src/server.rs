@@ -20,7 +20,7 @@ use id_effect_rpc_server::{Procedure, RpcGroup, RpcServer, WireSchema};
 use crate::{BUMP, COUNT, DOUBLE, FEED, GREET, ITEM_INTERVAL_MS, SUM};
 
 /// The origins of the page the browser tests run in (wasm-bindgen-test-runner on loopback).
-const ORIGINS: [&str; 2] = ["http://127.0.0.1:*", "http://localhost:*"];
+pub(crate) const ORIGINS: [&str; 2] = ["http://127.0.0.1:*", "http://localhost:*"];
 
 fn int() -> WireSchema<i64> {
   WireSchema::new(id_effect::schema::i64::<()>())
@@ -105,8 +105,9 @@ pub fn group() -> RpcGroup {
   group
 }
 
-/// The axum app: the RPC routes (HTTP, SSE, WebSocket) behind CORS for any origin (no
-/// credentials; the WebSocket keeps its own origin allowlist).
+/// The axum app: the RPC routes (HTTP, SSE, WebSocket) and the scripted test-only routes
+/// ([`crate::test_only`], under `/test-only`) behind CORS for any origin (no credentials; the
+/// WebSockets keep their own origin allowlist).
 ///
 /// # Panics
 ///
@@ -134,6 +135,7 @@ pub fn app() -> axum::Router {
     .router()
     .with_state(DynEnv::new())
     .into_axum()
+    .merge(crate::test_only::routes())
     .layer(cors)
 }
 
