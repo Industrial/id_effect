@@ -2719,6 +2719,7 @@ dependencies = [
  "id_effect_cli",
  "id_effect_config",
  "id_effect_platform",
+ "id_effect_platform_core",
  "id_effect_tokio",
  "rand 0.9.5",
  "rmcp",
@@ -3125,6 +3126,7 @@ version = "0.13.0"
 dependencies = [
  "bytes",
  "futures-util",
+ "getrandom 0.3.4",
  "h3",
  "h3-quinn",
  "http",
@@ -3134,6 +3136,7 @@ dependencies = [
  "id_effect",
  "id_effect_config",
  "id_effect_platform",
+ "id_effect_platform_core",
  "id_effect_tokio",
  "instant-acme",
  "quinn",
@@ -3157,6 +3160,36 @@ dependencies = [
  "tracing",
  "wiremock",
  "x509-parser",
+]
+
+[[package]]
+name = "id_effect_platform_core"
+version = "0.13.0"
+dependencies = [
+ "futures",
+ "http",
+ "id_effect",
+ "reqwest",
+ "rstest",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "id_effect_platform_web"
+version = "0.13.0"
+dependencies = [
+ "id_effect",
+ "id_effect_platform_core",
+ "id_effect_wasm",
+ "js-sys",
+ "send_wrapper",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
 ]
 
 [[package]]

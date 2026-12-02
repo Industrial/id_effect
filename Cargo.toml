@@ -14,6 +14,9 @@ members = [
   "crates/id_effect_opentelemetry",
   "crates/id_effect_optics",
   "crates/id_effect_platform",
+  # 0.13.1 (ADR 0017 §6, e7): the portable ports and the browser implementation.
+  "crates/id_effect_platform_core",
+  "crates/id_effect_platform_web",
   "crates/id_effect_proc_macro",
   "crates/id_effect_process",
   "crates/id_effect_node",

@@ -40,6 +40,19 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   (`tool_calls`, `usage`, `stop_reason`), so a struct literal no longer compiles outside the
   crate (e13). Build chunks with `CompletionChunk::text(..)`, `CompletionChunk::end()` and the
   `with_*` methods. A plain text chunk serializes as before.
+- `id_effect_platform` is the native half of a split platform (e7, ADR 0017 §6). The `HttpClient`
+  port and its types, `HttpError`, the `SsrfPolicy` (`IpCidr`, `SsrfBlocked`, `forbidden_range`),
+  `uri` and the new `clock` and `random` ports are defined in `id_effect_platform_core` and
+  re-exported at every 0.13.0 path (`id_effect_platform::http::HttpClient`,
+  `id_effect_platform::error::HttpError`, `id_effect_platform::http::ssrf::SsrfPolicy`, …).
+  reqwest, the SSRF resolver and connector, HTTP/3, QUIC, ACME, WebSockets, the filesystem and
+  processes stay here. `HttpError::Reqwest` is the core crate's `reqwest` feature, which this
+  crate turns on; code that must also build without it matches `HttpError` with a wildcard arm.
+- `id_effect_ai`: the vendors call the `HttpClient` port of `id_effect_platform_core`, so the
+  crate builds for the browser with default features off (e7). The reqwest client
+  (`AiConfig::http`, `with_http`, `http_client` and the vendors' `from_config`) is behind a new
+  `native` feature, on by default; `mcp` turns it on. A 0.13.0 dependency with
+  `default-features = false` adds `features = ["native"]` to keep those items.
 
 ### Added
 
@@ -76,6 +89,26 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
     (gloo-timers) and reads `performance.now()`.
   - `install()` sets the global runtime, and `runtime()` builds one.
   - `examples/wasm-counter` is a plain web-sys page in which every click runs an `Effect`.
+- `id_effect_platform_core` (e7, portable): the platform ports with no runtime or OS dependency.
+  - `http`: `HttpClient`, `HttpRequest`, `HttpResponse`, `HttpBody`, `StreamingHttpResponse`,
+    the `HttpClientService` capability (`provide_http_client`, `execute`, `execute_stream`) and
+    the `SsrfPolicy`. `HttpBodySource` lets a transport hand `HttpBody` its live body, and
+    `SsrfPolicy::check_parsed`, `check_host` and `SsrfBlocked::new` are public for transports that
+    enforce the policy themselves.
+  - `clock`: the `Clock` port and `SystemClock` (`std::time` on native, `performance.now()` and
+    `Date.now()` in the browser).
+  - `random`: the `Random` port (random bytes from the host). `id_effect_platform::random::OsRandom`
+    implements it natively; a seeded `id_effect::Random` implements it for tests.
+- `id_effect_platform_web` (e7, portable, wasm32): the browser implementations of the ports.
+  - `FetchHttpClient` calls `fetch`. A guarded client checks the URL against its `SsrfPolicy`
+    before the call (the scheme, a literal-IP host; a relative URL is resolved against the page
+    first) and refuses redirects. Each request has a deadline (`AbortSignal.timeout`, 30 s by
+    default), and the body cap holds as chunks arrive. `execute_stream` reads the response's
+    `ReadableStream`. `dangerous_unguarded()` drops the URL check and records the opt-out.
+  - `CryptoRandom` reads `crypto.getRandomValues`.
+  - `provide_fetch_http_client` and `provide_fetch_http_client_with(policy)` are the layers.
+  - The tests run in headless Chromium and Firefox with no network (`data:` URLs, the test
+    runner's own origin, refused destinations).
 - `id_effect::testing::conformance` (e4): the executor-agnostic conformance suite, covering
   sleep, fork/join, interruption with finalizers, finalizers on success and failure, `race` and
   `timeout`. It runs under tokio (`tests/conformance_tokio.rs`) and in headless Chromium and
@@ -111,7 +144,6 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   - `ScriptedModel` streams a scripted reply's tool calls, usage and stop reason, and
     `ScriptedModel::chunks` scripts exact chunks, so the streaming loop can be tested
     deterministically.
-||||||| 0ae051c3
 
 ### Changed
 

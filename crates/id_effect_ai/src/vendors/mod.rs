@@ -1,7 +1,7 @@
 //! HTTP vendor adapters implementing [`LanguageModel`](crate::chat::LanguageModel).
 //!
 //! One module per vendor, each with `chat` (and, with feature `embeddings`, `embed`). Every
-//! adapter sends through id_effect_platform's [`HttpClient`](id_effect_platform::http::HttpClient)
+//! adapter sends through the platform [`HttpClient`](id_effect_platform_core::http::HttpClient)
 //! (no adapter builds its own client), so the platform's SSRF policy, redirect limit and body
 //! caps apply to every provider base URL; each request also carries
 //! [`AiLimits::request_timeout`](crate::AiLimits::request_timeout) and
@@ -36,7 +36,7 @@ mod transport {
   use std::sync::Arc;
 
   use id_effect::{Effect, Stream, fail, suspend};
-  use id_effect_platform::http::{HttpClient, HttpMethod, HttpRequest, HttpResponse};
+  use id_effect_platform_core::http::{HttpClient, HttpMethod, HttpRequest, HttpResponse};
 
   use crate::config::{AiConfig, AiLimits};
   use crate::error::AiError;

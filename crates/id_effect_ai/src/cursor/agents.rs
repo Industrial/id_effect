@@ -1,11 +1,12 @@
 //! Cursor Cloud Agents API client.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use id_effect::time::Instant;
 use id_effect::{Effect, HCons, HNil, Layer, fail, hlist, sleep, succeed, suspend};
-use id_effect_platform::error::HttpError;
-use id_effect_platform::http::{HttpClient, HttpMethod, HttpRequest};
+use id_effect_platform_core::error::HttpError;
+use id_effect_platform_core::http::{HttpClient, HttpMethod, HttpRequest};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;

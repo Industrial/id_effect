@@ -1,15 +1,18 @@
 //! AI vendor configuration: endpoints, API keys, limits and the HTTP client.
 //!
 //! Secure by default (ADR 0013): API keys are [`Secret`]s (never printed by `Debug`), every
-//! request goes through id_effect_platform's client built from [`AiConfig::http`] (the SSRF
-//! policy, timeouts and body caps of [`HttpClientConfig::default`]), [`AiLimits`] are finite, and
-//! prompts and completions are not recorded unless [`AiConfig::dangerous_log_prompts`] is taken.
+//! request goes through the platform client (with the `native` feature, the one
+//! `AiConfig::http_client` builds from `AiConfig::http`: the SSRF policy, timeouts and body caps
+//! of `HttpClientConfig::default`), [`AiLimits`] are finite, and prompts and completions are not
+//! recorded unless [`AiConfig::dangerous_log_prompts`] is taken.
 
+#[cfg(feature = "native")]
 use std::sync::Arc;
 use std::time::Duration;
 
 use id_effect::observability::posture::record_dangerous;
 use id_effect_config::Secret;
+#[cfg(feature = "native")]
 use id_effect_platform::http::{HttpClient, HttpClientConfig, ReqwestHttpClient};
 
 use crate::error::AiError;
@@ -127,7 +130,8 @@ pub struct AiConfig {
   /// Finite limits of every call.
   pub limits: AiLimits,
   /// The platform HTTP client configuration [`http_client`](Self::http_client) builds from:
-  /// SSRF policy, connect timeout, redirects.
+  /// SSRF policy, connect timeout, redirects (feature `native`).
+  #[cfg(feature = "native")]
   pub http: HttpClientConfig,
   log_prompts: bool,
 }
@@ -147,6 +151,7 @@ impl Default for AiConfig {
       cursor_api_key: None,
       cursor_base_url: "https://api.cursor.com".to_string(),
       limits: AiLimits::default(),
+      #[cfg(feature = "native")]
       http: HttpClientConfig::default(),
       log_prompts: false,
     }
@@ -242,7 +247,8 @@ impl AiConfig {
   }
 
   /// Replaces the HTTP client configuration (for instance one whose SSRF policy allows a
-  /// self-hosted endpoint with [`HttpClientConfig::allow_hosts`]).
+  /// self-hosted endpoint with [`HttpClientConfig::allow_hosts`]; feature `native`).
+  #[cfg(feature = "native")]
   #[must_use]
   pub fn with_http(mut self, http: HttpClientConfig) -> Self {
     self.http = http;
@@ -268,11 +274,13 @@ impl AiConfig {
   }
 
   /// The platform HTTP client for [`http`](Self::http): the SSRF guard on every destination,
-  /// no redirects followed, the configured timeouts.
+  /// no redirects followed, the configured timeouts (feature `native`; in the browser, pass an
+  /// `id_effect_platform_web::FetchHttpClient` to the vendor constructors instead).
   ///
   /// # Panics
   ///
   /// As `ReqwestHttpClient::from_config`: if the TLS backend cannot be initialised.
+  #[cfg(feature = "native")]
   pub fn http_client(&self) -> Arc<dyn HttpClient> {
     Arc::new(ReqwestHttpClient::from_config(&self.http))
   }
@@ -360,13 +368,18 @@ mod tests {
       .with_ollama_base_url("https://l")
       .with_cursor_api_key("c")
       .with_cursor_base_url("https://c")
-      .with_limits(AiLimits::default().with_max_tokens(5))
-      .with_http(HttpClientConfig::default().allow_hosts(["127.0.0.1"]));
+      .with_limits(AiLimits::default().with_max_tokens(5));
     assert_eq!(cfg.openai_base_url, "https://o");
     assert_eq!(cfg.anthropic_base_url, "https://a");
     assert_eq!(cfg.ollama_base_url, "https://l");
     assert_eq!(cfg.cursor_base_url, "https://c");
     assert_eq!(cfg.limits.max_tokens, 5);
+  }
+
+  #[cfg(feature = "native")]
+  #[test]
+  fn with_http_sets_the_client_config() {
+    let cfg = AiConfig::default().with_http(HttpClientConfig::default().allow_hosts(["127.0.0.1"]));
     assert_eq!(cfg.http.ssrf.allow_hosts, vec!["127.0.0.1".to_string()]);
     let _client = cfg.http_client();
   }

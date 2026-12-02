@@ -435,8 +435,8 @@ mod vendor {
   use std::collections::VecDeque;
 
   use id_effect::{Effect, Stream, fail, succeed};
-  use id_effect_platform::error::HttpError;
-  use id_effect_platform::http::HttpBody;
+  use id_effect_platform_core::error::HttpError;
+  use id_effect_platform_core::http::HttpBody;
 
   use super::{CompletionChunk, MAX_SSE_EVENT_BYTES, SseMessage, SseParser};
   use crate::config::AiLimits;

@@ -12,7 +12,13 @@
 //! - **Testing** (`testing`, feature `test-util`): `ScriptedModel` replays deterministic
 //!   replies, tool calls, streams and failures, so CI never calls a vendor (ADR 0015 D8).
 //!
-//! Secure by default (ADR 0013): every HTTP call goes through id_effect_platform's client
+//! Portable (ADR 0017): the vendors call the platform `HttpClient` port
+//! (`id_effect_platform_core`), so with default features off the crate builds for the browser
+//! and takes any client, such as `id_effect_platform_web::FetchHttpClient`. The `native` feature
+//! (on by default) adds the reqwest client: `AiConfig::http`, `AiConfig::http_client` and the
+//! vendors' `from_config`. MCP (`mcp`, `mcp-http`) needs `native`.
+//!
+//! Secure by default (ADR 0013): every HTTP call goes through the platform client
 //! (SSRF policy, no redirects, timeouts, body caps); API keys are `id_effect_config::Secret`;
 //! prompts and completions are never logged or put on spans unless
 //! [`AiConfig::dangerous_log_prompts`] is taken (recorded in the posture registry); `max_tokens`
