@@ -26,8 +26,9 @@ impl PgSqlClient {
   /// Loads `rows` into `table` with `COPY table (columns…) FROM STDIN` and succeeds with the
   /// number of rows copied. Each row lists its values in `columns` order.
   ///
-  /// The stream is pulled one batch at a time (see the [module docs](super::copy)): the copy
-  /// never buffers more than one batch, however fast `rows` produces. A failing stream, a row
+  /// The stream is pulled one batch ([`COPY_BATCH_ROWS`] rows) at a time, and the next batch only
+  /// once the previous one is sent: the copy never buffers more than one batch, however fast
+  /// `rows` produces. A failing stream, a row
   /// with the wrong number of values or an interruption aborts the copy; nothing is committed.
   ///
   /// `table` may be schema-qualified (`audit.events`); `table` and `columns` are quoted as
