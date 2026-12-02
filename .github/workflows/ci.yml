@@ -709,6 +709,65 @@ jobs:
       - name: rpc_client transport-web against a native server (id_effect_rpc_client:browser)
         run: bash tests/rpc-web-interop/run.sh
   # ──────────────────────────────────────────────────────────────────────────
+  # Browser coverage: the browser suites above, instrumented (wasm-bindgen-test's experimental
+  # coverage: nightly rustc, -Cinstrument-coverage, minicov, cargo-llvm-cov), in headless Chrome.
+  # scripts/wasm-coverage.sh writes lcov-wasm.info for the browser-only paths (id_effect_wasm,
+  # id_effect_platform_web, rpc_client's transport/web), uploaded with flag `wasm`; Codecov merges
+  # it with the Coverage job's upload for the same commit, so those lines count where they run.
+  # Separate from `browser` so the suites themselves stay on the pinned stable and fast.
+  # The nightly is devenv.nix's pin (languages.rust.version); bump the two together.
+  # Not in ci-pass until it has been green twice.
+  # ──────────────────────────────────────────────────────────────────────────
+  browser-coverage:
+    name: Browser coverage (Chrome, wasm)
+    runs-on: ubuntu-latest
+    needs: [moon-ci]
+    env:
+      # Overrides rust-toolchain.toml's stable pin for every cargo/rustc call in this job.
+      RUSTUP_TOOLCHAIN: nightly-2026-07-10
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust (pinned nightly) with llvm-tools and the wasm target
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+          targets: wasm32-unknown-unknown
+          components: llvm-tools-preview
+      - name: Cache
+        uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: browser-coverage
+      - name: Install wasm-bindgen-cli (the Cargo.lock pin) and cargo-llvm-cov
+        uses: taiki-e/install-action@ab6895351a88b908e96a4697860d4ffea5e57dbe # v2.87.27
+        with:
+          tool: wasm-bindgen@0.2.129,cargo-llvm-cov
+      - name: Browser, driver and the wasm32 C toolchain (minicov)
+        run: |
+          set -euo pipefail
+          echo "${CHROMEWEBDRIVER:-}" >> "$GITHUB_PATH"
+          export PATH="${CHROMEWEBDRIVER:-}:$PATH"
+          google-chrome --version
+          chromedriver --version
+          # minicov's build script runs a bare `clang` (the image's) and archives with llvm-ar
+          # (the image ships it versioned, llvm-ar-NN). An older clang than the nightly's LLVM is
+          # fine here: it only compiles the profiler runtime, whose raw-profile format is fixed by
+          # minicov's headers (checked with clang 18 against the nightly's LLVM 22).
+          clang --version
+          ar=$(command -v llvm-ar || command -v "$(compgen -c llvm-ar- | sort -V | tail -n 1)")
+          "$ar" --version
+          echo "AR_wasm32_unknown_unknown=$ar" >> "$GITHUB_ENV"
+      - name: Browser coverage (lcov)
+        run: bash scripts/wasm-coverage.sh
+      - name: Upload browser coverage to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: lcov-wasm.info
+          flags: wasm
+          fail_ci_if_error: false
+          token: ${{ secrets.CODECOV_TOKEN }}
+  # ──────────────────────────────────────────────────────────────────────────
   # Dioxus recipe (issue #237, id_effect's UI recipe): examples/recipes/dioxus-ssr, outside the
   # workspace with its own Cargo.lock. Dioxus SSR + hydration on the id_effect axum host through
   # typed routes, the page's data from an id_effect RPC service through its generated client (no

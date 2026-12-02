@@ -29,6 +29,16 @@
     };
   };
 
+  # Browser coverage (scripts/wasm-coverage.sh): wasm-bindgen-test's coverage build links minicov,
+  # whose build script compiles LLVM's profiler runtime to wasm32 with a bare `clang` (and archives
+  # it with `llvm-ar`). Unwrapped, because the nix cc-wrapper is set up for the host target;
+  # LLVM 22, the major of the pinned nightly's LLVM (`rustc -vV`). Not on PATH: the script
+  # prepends WASM_COV_LLVM_BIN, so native builds keep the stdenv compiler.
+  wasmCovLlvm = pkgs.symlinkJoin {
+    name = "wasm-coverage-llvm-22";
+    paths = [pkgs.llvmPackages_22.clang-unwrapped pkgs.llvmPackages_22.bintools-unwrapped];
+  };
+
   # Moon from GitHub releases (x86_64-linux). See https://moonrepo.dev/docs/install
   moon = pkgs.stdenv.mkDerivation {
     pname = "moon-cli";
@@ -187,6 +197,7 @@ in {
     NEXTEST_NO_TESTS = "pass";
     OPENSSL_NO_VENDOR = "1";
     RUST_STABLE_BIN = "${rustStable}/bin";
+    WASM_COV_LLVM_BIN = "${wasmCovLlvm}/bin";
   };
 
   languages.rust = {
