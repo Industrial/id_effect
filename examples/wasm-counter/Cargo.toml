@@ -1,0 +1,30 @@
+[package]
+name = "wasm_counter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "A counter in the browser on id_effect_wasm: plain web-sys, every click is an Effect"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+id_effect = { path = "../../crates/id_effect", default-features = false }
+id_effect_wasm = { path = "../../crates/id_effect_wasm" }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+  "Document",
+  "Element",
+  "HtmlElement",
+  "Node",
+  "Window",
+] }
+
+[dev-dependencies]
+gloo-timers = { version = "0.3", features = ["futures"] }
+wasm-bindgen-test = "0.3"

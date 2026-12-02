@@ -104,7 +104,7 @@ while IFS=$'\t' read -r name manifest tier publish; do
         ((stubs > 0)) && fails+=("S:stub-markers=$stubs")
         # N: test density
         src_lines="$(count -v '^\s*$' "$dir/src")"
-        tests="$(count -e '#\[(tokio::)?test\b' -e '#\[rstest\b' -e 'proptest!' --glob '!**/target/**' "$dir")"
+        tests="$(count -e '#\[(tokio::)?test\b' -e '#\[rstest\b' -e '#\[wasm_bindgen_test\b' -e 'proptest!' --glob '!**/target/**' "$dir")"
         per="$(density_for "$tier")"
         need=$(( (src_lines + per - 1) / per ))
         if (( tests < need )); then

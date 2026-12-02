@@ -67,6 +67,18 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   - Backpressure comes from a bounded buffer.
 - `id_effect_test`: `Postgres::pgvector()` (`pgvector/pgvector:pg17`), `Postgres::timescaledb()`
   (`timescale/timescaledb:latest-pg17`) and `Postgres::repository(..)`.
+- `id_effect_wasm` (e4): the browser executor.
+  - `WasmExecutor` runs fibers with `wasm_bindgen_futures::spawn_local`, sleeps on `setTimeout`
+    (gloo-timers) and reads `performance.now()`.
+  - `install()` sets the global runtime, and `runtime()` builds one.
+  - `examples/wasm-counter` is a plain web-sys page in which every click runs an `Effect`.
+- `id_effect::testing::conformance` (e4): the executor-agnostic conformance suite, covering
+  sleep, fork/join, interruption with finalizers, finalizers on success and failure, `race` and
+  `timeout`. It runs under tokio (`tests/conformance_tokio.rs`) and in headless Chromium and
+  Firefox (`id_effect_wasm`).
+- Browser tests without a JS toolchain (ADR 0017 Q4): devenv supplies wasm-bindgen-cli at the
+  locked version, Chromium, Firefox, chromedriver and geckodriver. `cargo test --target
+  wasm32-unknown-unknown` runs `scripts/wasm-test-runner.sh`.
 - `id_effect_compute` (e3, native): the Compute Fabric's crate. Depending on it turns on
   `id_effect`'s `compute` feature, and it re-exports the Fabric API (`ComputeFabric`,
   `AdmissionController`, `install_fabric`, `should_parallelize`, …).

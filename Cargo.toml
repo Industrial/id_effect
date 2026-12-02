@@ -22,6 +22,8 @@ members = [
   "crates/id_effect_tokio",
   # 0.13.1 (ADR 0017 §6, e3): the Compute Fabric's native crate.
   "crates/id_effect_compute",
+  # 0.13.1 (ADR 0017 §6, e4): the browser executor.
+  "crates/id_effect_wasm",
   "crates/id_effect_fsm",
   "crates/id_effect_kit",
   "crates/id_effect_tool",
@@ -45,6 +47,8 @@ members = [
   "crates/id_effect_i18n",
   "examples/book-snippets",
   "examples/cli-minimal",
+  # 0.13.1 (e4): a browser counter on id_effect_wasm.
+  "examples/wasm-counter",
   "examples/http-showcase",
   "examples/reference/ledger",
   "examples/reference/relay",

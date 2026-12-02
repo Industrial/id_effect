@@ -1,0 +1,36 @@
+[package]
+name = "id_effect_wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Browser executor for id_effect: fibers on the JS event loop (wasm-bindgen-futures), timers from setTimeout, performance.now() for the clock"
+license.workspace = true
+repository.workspace = true
+readme = "README.md"
+keywords = ["effect", "wasm", "browser", "async", "executor"]
+categories = ["wasm", "asynchronous"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
+
+[lib]
+name = "id_effect_wasm"
+
+[dependencies]
+id_effect = { path = "../id_effect", version = "0.13.0", default-features = false }
+# Pinned to the wasm-bindgen-cli devenv supplies: the test runner and the generated bindings
+# must be the same version (bump both together; devenv.nix `wasmBindgenCli`).
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-futures = "0.4"
+gloo-timers = { version = "0.3", features = ["futures"] }
+# `setTimeout` futures are `!Send` (they hold JS handles); `Executor::sleep` returns a `Send`
+# future. On wasm32 there is one thread, so the wrapper's runtime check never fires.
+send_wrapper = { version = "0.6", features = ["futures"] }
+
+[dev-dependencies]
+wasm-bindgen-test = "0.3"
+
+[package.metadata.id_effect]
+# ADR 0010 crate tier — checked by scripts/tier-conformance.sh
+tier = "core"

@@ -13,6 +13,22 @@
     targets = ["wasm32-unknown-unknown"];
   };
 
+  # wasm-bindgen-cli must equal the `wasm-bindgen` crate version in Cargo.lock exactly (the test
+  # runner and the bindings share a schema). nixpkgs stops at 0.2.114, so build the locked one
+  # the way nixpkgs builds its versioned CLIs. Bump both hashes with the lock.
+  wasmBindgenCli = pkgs.buildWasmBindgenCli rec {
+    src = pkgs.fetchCrate {
+      pname = "wasm-bindgen-cli";
+      version = "0.2.129";
+      hash = "sha256-pcecKQd7E8Opw6bkFoE569epUi7gh5qpQF1e5PJY6V8=";
+    };
+    cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+      inherit src;
+      inherit (src) pname version;
+      hash = "sha256-vmUrWVU7kPJJxO5qIVeAkwQyWDELO1Z4Z5gitz2kco8=";
+    };
+  };
+
   # Moon from GitHub releases (x86_64-linux). See https://moonrepo.dev/docs/install
   moon = pkgs.stdenv.mkDerivation {
     pname = "moon-cli";
@@ -136,6 +152,15 @@ in {
     # D12: the generated TypeScript client's tests (`deno check`, `deno test`; CI pins 2.7.9).
     deno
     rustStable
+    # 0.13.1 (ADR 0017 Q4): browser tests without a JS toolchain. `cargo test --target
+    # wasm32-unknown-unknown` runs wasm-bindgen-test-runner (.cargo/config.toml), which drives
+    # headless Chromium and Firefox through their WebDriver servers.
+    wasmBindgenCli
+    chromium
+    chromedriver
+    # firefox-bin: the source-built firefox of this nixpkgs pulls a CUDA build.
+    firefox-bin
+    geckodriver
   ];
 
   services.postgres = {
