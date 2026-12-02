@@ -18,6 +18,7 @@ use id_effect_rpc as rpc;
 use id_effect_rpc::registry::RouteGuard;
 
 use crate::app::Note;
+use crate::feed::NotesFeed;
 
 /// The longest note title the service accepts, in characters.
 pub const MAX_TITLE: usize = 120;
@@ -127,6 +128,13 @@ impl Notes for NoteStore {
       });
     }
     succeed(self.insert(title.to_owned()))
+  }
+}
+
+/// The browser's read-only view of the same notes ([`crate::feed::NotesFeed`], public).
+impl NotesFeed for NoteStore {
+  fn notes(&self) -> Effect<Vec<Note>, Never, DynEnv> {
+    succeed(self.snapshot())
   }
 }
 

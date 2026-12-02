@@ -1,91 +1,84 @@
 # Changelog
 
-## 0.13.1 — unreleased — Portable
+## 0.13.1 — 2026-12-02 — Portable (breaking)
 
 > **Breaking, under a patch number.** Cargo treats 0.13.1 as compatible with `^0.13`, so
-> `cargo update` moves a `"0.13"` dependency onto it. Pin `=0.13.0` to stay on 0.13.0, and read
-> `docs/MIGRATING-0.13.1.md` before upgrading (owner decision, ADR 0017 Q2).
+> `cargo update` moves every `"0.13"`, `"0.13.0"` or `"^0.13"` dependency onto this release
+> without a manifest change. To stay on 0.13.0, pin every id_effect crate you depend on exactly
+> (`id_effect = "=0.13.0"`, `id_effect_rpc = "=0.13.0"`, …); a committed `Cargo.lock` that
+> records 0.13.0 keeps it only until the next `cargo update`. Read
+> [MIGRATING-0.13.1.md](docs/MIGRATING-0.13.1.md) before upgrading. The owner decided to publish
+> this breaking release as 0.13.1 (ADR 0017 Q2).
 
-id_effect runs in the browser (ADR 0017, `docs/adrs/0017-portable-by-default.md`). The kernel
-compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked native.
-`docs/PORTABILITY.md` classifies every crate.
-
-### Changed
-
-- `id_effect`: tokio is now an optional dependency, declared for non-wasm targets only and enabled
-  by a new default feature `tokio` (e2, ADR 0017 §1). With default features on native nothing
-  changes: `Runtime::global()` and `Effect::block_on` still start the tokio runtime on first use.
-  On wasm32 the feature enables nothing, so default features compile there. `TokioExecutor` and
-  `Runtime::new` exist only with the feature on native.
-- `id_effect`: the kernel's clock reads go through `id_effect::time::{Instant, SystemTime}`,
-  aliases for `web_time`'s types. On native those are the `std::time` types, so no signature
-  changes there; on wasm32 they read `performance.now()` and `Date.now()` instead of panicking.
-- `id_effect`: a blocking edge (`Effect::block_on`, `try_block_on`, `LocalEffect::block_on`)
-  settles a fiber-free effect (`succeed`, `sync`, `map`/`flat_map` chains over them) without
-  touching a runtime. Such effects no longer start the default tokio runtime.
-- **Breaking:** `id_effect`'s `compute` feature (the Compute Fabric: rayon, sysinfo) is no longer
-  a default feature (e3, ADR 0017 Q5). Without it, bulk operations (`Stream` chunk maps and
-  filters, `Order::sort_with`) run serially, and `id_effect::compute::{ComputeFabric,
-  install_fabric, …}` do not exist. To keep 0.13.0's behaviour, add `features = ["compute"]`, or
-  depend on the new `id_effect_compute` crate. The kernel's fiber-admission `Fabric` is still
-  always built.
-- The portable satellites compile on `wasm32-unknown-unknown` with default features off (e5):
-  `id_effect_optics`, `_fp`, `_fsm`, `_resilience`, `_logger`, `_config`, `_process`,
-  `_authz`, `_i18n` and `_events`. `_process` and `_resilience` read `id_effect::time::Instant`.
-  On wasm32, `_events` draws v4 ids from `crypto.getRandomValues` (uuid `js`).
-- `id_effect_fp`: rayon moves behind a new `parallel` feature, which is on by default and enables
-  `id_effect/compute`. With `default-features = false` every bulk collection op runs serially,
-  with no rayon and no Fabric.
-- **Breaking:** `id_effect_ai::CompletionChunk` is `#[non_exhaustive]` and has new fields
-  (`tool_calls`, `usage`, `stop_reason`), so a struct literal no longer compiles outside the
-  crate (e13). Build chunks with `CompletionChunk::text(..)`, `CompletionChunk::end()` and the
-  `with_*` methods. A plain text chunk serializes as before.
-- `id_effect_platform` is the native half of a split platform (e7, ADR 0017 §6). The `HttpClient`
-  port and its types, `HttpError`, the `SsrfPolicy` (`IpCidr`, `SsrfBlocked`, `forbidden_range`),
-  `uri` and the new `clock` and `random` ports are defined in `id_effect_platform_core` and
-  re-exported at every 0.13.0 path (`id_effect_platform::http::HttpClient`,
-  `id_effect_platform::error::HttpError`, `id_effect_platform::http::ssrf::SsrfPolicy`, …).
-  reqwest, the SSRF resolver and connector, HTTP/3, QUIC, ACME, WebSockets, the filesystem and
-  processes stay here. `HttpError::Reqwest` is the core crate's `reqwest` feature, which this
-  crate turns on; code that must also build without it matches `HttpError` with a wildcard arm.
-- `id_effect_ai`: the vendors call the `HttpClient` port of `id_effect_platform_core`, so the
-  crate builds for the browser with default features off (e7). The reqwest client
-  (`AiConfig::http`, `with_http`, `http_client` and the vendors' `from_config`) is behind a new
-  `native` feature, on by default; `mcp` turns it on. A 0.13.0 dependency with
-  `default-features = false` adds `features = ["native"]` to keep those items.
-- `id_effect_rpc` is a facade over three crates (e6, ADR 0017 §6), and re-exports them at every
-  0.13.0 path: the contract (`id_effect_rpc_core`), the client (`id_effect_rpc_client`) and the
-  server (`id_effect_rpc_server`). Its features keep their names: `client` turns on the client's
-  `native` feature, and the new default `server` brings the server crate; `ws`, `sse`, `events`,
-  `mesh`, `channels`, `http3`, `webtransport` and `test-util` imply `server`, and `postcard` maps
-  onto all three. **Breaking for `default-features = false`:** the server paths (`RpcGroup`,
-  `RpcServer`, `registry`, `server`, `handler`, `transport`, `batch`, `resume`, …) need
-  `features = ["server"]`; `id_effect_kit`'s `rpc` feature and the fuzz crate turn it on.
-- `#[rpc::service]` and `#[derive(RpcErrorUnion)]` read the calling crate's `Cargo.toml`
-  (`proc-macro-crate`). With the facade as a dependency the expansion is that of 0.13.0, except
-  that `<Trait>Service::contract()` is built from the contract types instead of a throwaway
-  `RpcGroup` (same document). Otherwise the contract half names `id_effect_rpc_core`, and the
-  client half (`<Trait>Client<T>`) and the server half (`register`, `group`, `server`, `mount`)
-  are emitted only when `id_effect_rpc_client` and `id_effect_rpc_server` are dependencies. A
-  guarded procedure needs the server: a guard is a `RouteGuard`.
-- `id_effect_rpc::client::ws::WsClientConfig::postcard` and `WsClient::over_postcard` take any
-  `impl CodecSchemas` (new in `codec`), which `RpcGroup` implements, so passing the group still
-  compiles. Without the client's `native` feature (the browser build), `RpcClientError::Refused`
-  and `TransportError::Refused` carry a portable copy of `Problem` with the same members and JSON.
+id_effect runs in the browser ([ADR 0017](docs/adrs/0017-portable-by-default.md), "Portable by
+default"). The kernel compiles on `wasm32-unknown-unknown`, an `id_effect_wasm` executor runs
+effects in the page, and RPC clients, the HTTP port and ten satellites build there too. Code that
+cannot run in a browser is marked native and refuses to compile there with a message naming the
+portable alternative. [docs/PORTABILITY.md](docs/PORTABILITY.md) classifies every crate. With
+default features on native, the kernel behaves as at 0.13.0, and the `id_effect_rpc` and
+`id_effect_platform` facades keep every 0.13.0 path. The breaks are listed under Changed. Upgrade
+with [MIGRATING-0.13.1.md](docs/MIGRATING-0.13.1.md).
 
 ### Added
 
-- `id_effect_rpc_core` (portable, e6): the contract half of RPC (wire types, procedure kinds and
-  contracts, `WireSchema`, the JSON and postcard codecs, error unions, cursors, the frame codec,
-  the contract half of `service`). It compiles on `wasm32-unknown-unknown` with default features
-  off; its `axum` feature adds `RpcError`'s `IntoResponse`. On wasm32, correlation and resume
-  session ids draw from `crypto.getRandomValues` (uuid `js`).
-- `id_effect_rpc_client` (portable, e6): `RpcClient`, the HTTP and batch client over the
-  `HttpClientService` port, the SSE client (feature `sse`), the `RpcTransport` trait,
-  `HttpTransport`, `RpcCallError` and the `call_*` functions generated clients call. Feature
-  `transport-native` adds the tokio-tungstenite WebSocket client (`client::ws`); `native` keeps
-  `id_effect_axum`'s `Problem` and executor. With default features off it compiles on wasm32
-  (tokio's `sync` channels only, no runtime).
+- New crates (ADR 0017 §6). Each is published from this release on.
+  - `id_effect_wasm` (portable, wasm32, e4): the browser executor. `WasmExecutor` runs fibers
+    with `wasm_bindgen_futures::spawn_local`, sleeps on `setTimeout` (gloo-timers) and reads
+    `performance.now()`. `install()` sets the global runtime, and `runtime()` builds one.
+    `examples/wasm-counter` is a plain web-sys page in which every click runs an `Effect`.
+  - `id_effect_compute` (native, e3): the Compute Fabric's crate. Depending on it turns on
+    `id_effect`'s `compute` feature, and it re-exports the Fabric API (`ComputeFabric`,
+    `AdmissionController`, `install_fabric`, `should_parallelize`, …).
+  - `id_effect_rpc_core` (portable, e6): the contract half of RPC (wire types, procedure kinds
+    and contracts, `WireSchema`, the JSON and postcard codecs, error unions, cursors, the frame
+    codec, the contract half of `service`). It compiles on `wasm32-unknown-unknown` with default
+    features off; its `axum` feature adds `RpcError`'s `IntoResponse`. On wasm32, correlation and
+    resume session ids draw from `crypto.getRandomValues` (uuid `js`).
+  - `id_effect_rpc_client` (portable, e6): `RpcClient`, the HTTP and batch client over the
+    `HttpClientService` port, the SSE client (feature `sse`), the `RpcTransport` trait,
+    `HttpTransport`, `RpcCallError` and the `call_*` functions generated clients call. Feature
+    `transport-native` adds the tokio-tungstenite WebSocket client (`client::ws`); `native` keeps
+    `id_effect_axum`'s `Problem` and executor. With default features off it compiles on wasm32
+    (tokio's `sync` channels only, no runtime).
+  - `id_effect_rpc_server` (native, e6): the registry, handlers, `RpcServer`, `LocalTransport`,
+    the WebSocket, SSE, WebTransport and mesh transports, channels, subscriptions, batches,
+    cancellation, idempotency, resume, OpenAPI and AsyncAPI.
+  - `id_effect_platform_core` (portable, e7): the platform ports with no runtime or OS
+    dependency.
+    - `http`: `HttpClient`, `HttpRequest`, `HttpResponse`, `HttpBody`, `StreamingHttpResponse`,
+      the `HttpClientService` capability (`provide_http_client`, `execute`, `execute_stream`) and
+      the `SsrfPolicy`. `HttpBodySource` lets a transport hand `HttpBody` its live body, and
+      `SsrfPolicy::check_parsed`, `check_host` and `SsrfBlocked::new` are public for transports
+      that enforce the policy themselves.
+    - `clock`: the `Clock` port and `SystemClock` (`std::time` on native, `performance.now()` and
+      `Date.now()` in the browser).
+    - `random`: the `Random` port (random bytes from the host).
+      `id_effect_platform::random::OsRandom` implements it natively; a seeded `id_effect::Random`
+      implements it for tests.
+  - `id_effect_platform_web` (portable, wasm32, e7): the browser implementations of the ports.
+    - `FetchHttpClient` calls `fetch`. A guarded client checks the URL against its `SsrfPolicy`
+      before the call (the scheme, a literal-IP host; a relative URL is resolved against the page
+      first) and refuses redirects. Each request has a deadline (`AbortSignal.timeout`, 30 s by
+      default), and the body cap holds as chunks arrive. `execute_stream` reads the response's
+      `ReadableStream`. `dangerous_unguarded()` drops the URL check and records the opt-out.
+    - `CryptoRandom` reads `crypto.getRandomValues`.
+    - `provide_fetch_http_client` and `provide_fetch_http_client_with(policy)` are the layers.
+    - The tests run in headless Chromium and Firefox with no network (`data:` URLs, the test
+      runner's own origin, refused destinations).
+- `id_effect`: `Runtime::install`, `Runtime::try_global`, and the errors `AlreadyInstalled`,
+  `NoRuntimeInstalled` and `BlockOnUnsupported` (e2). Without the `tokio` feature, a blocking edge
+  that needs a fiber and finds no runtime returns a `NoRuntimeInstalled` defect. On wasm32 it
+  returns a `BlockOnUnsupported` defect, because a browser thread cannot park; use
+  `Runtime::run(..).await` there.
+- `id_effect::time::{Instant, SystemTime}` (e2): aliases for `web_time`'s types, which are the
+  `std::time` types on native and read `performance.now()` and `Date.now()` on wasm32.
+- `id_effect_tokio::install()` (e2): installs the default tokio runtime as the process-wide
+  runtime. Programs that depend on `id_effect` with `default-features = false` call it (or
+  `Runtime::install`) before their first blocking edge.
+- `id_effect::testing::conformance` (e4): the executor-agnostic conformance suite, covering
+  sleep, fork/join, interruption with finalizers, finalizers on success and failure, `race` and
+  `timeout`. It runs under tokio (`tests/conformance_tokio.rs`) and in headless Chromium and
+  Firefox (`id_effect_wasm`).
 - `id_effect_rpc_client` feature `transport-web` (e8): the browser transports in
   `transport::web`. `WebWsClient` carries every procedure kind over a web-sys `WebSocket`
   (subprotocol `idrpc.json.v1`), honours the server's credit backpressure both ways, and, when
@@ -102,86 +95,6 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   `run.sh` starts a native RPC server and runs the wasm client against it in headless Chromium and
   Firefox: query, mutation, server, client and two-way streams, and subscriptions, over the
   WebSocket, `fetch` and `EventSource`, with a forced disconnect resumed mid-stream.
-- `id_effect_rpc_server` (native, e6): the registry, handlers, `RpcServer`, `LocalTransport`,
-  the WebSocket, SSE, WebTransport and mesh transports, channels, subscriptions, batches,
-  cancellation, idempotency, resume, OpenAPI and AsyncAPI.
-- `Runtime::install`, `Runtime::try_global`, and the errors `AlreadyInstalled`,
-  `NoRuntimeInstalled` and `BlockOnUnsupported` (e2). Without the `tokio` feature, a blocking edge
-  that needs a fiber and finds no runtime returns a `NoRuntimeInstalled` defect. On wasm32 it
-  returns a `BlockOnUnsupported` defect, because a browser thread cannot park; use
-  `Runtime::run(..).await` there.
-- `id_effect_sql` PostgreSQL extensions (e10):
-  - `SqlValue::Array(SqlArray)` (one-dimensional arrays such as `INT4[]` and `TEXT[]`, NULL items
-    included; the array carries its element type, so an empty array binds too) and
-    `SqlValue::Vector(Vec<f32>)` (pgvector), with the `SqlArray`, `SqlElement` and `Vector`
-    conversions. Binding a vector where the `vector` extension is missing fails with the new
-    `SqlError::ExtensionMissing { extension }`. MySQL and SQLite refuse both values.
-  - `-- no-transaction` migrations, up and down: the statements run outside a transaction
-    (`CREATE INDEX CONCURRENTLY`), and the version is still checked and recorded under the
-    advisory lock. Such scripts get no rollback and no mutual exclusion while they run, so write
-    them idempotently (`IF NOT EXISTS`).
-  - `PgSqlClient::copy_in(table, columns, Stream<Vec<SqlValue>, SqlError>)`: `COPY … FROM STDIN`
-    in batches of `COPY_BATCH_ROWS`, pulling the next batch only once the previous one is sent.
-    A failing stream or an interruption aborts the copy.
-- `id_effect_platform::ws::connect(url, WsPolicy) -> Stream<WsMessage, WsError>` (feature `ws`,
-  e12): an inbound WebSocket as a stream.
-  - The host is resolved, checked against the SSRF policy, and connected to the checked address.
-  - `wss://` runs over rustls with the platform verifier.
-  - The client pings on an interval and fails with `PongTimeout` when a ping goes unanswered.
-  - A `Reconnect` schedule (any `Schedule`) redials after a drop, and the `on_connect` hook
-    re-sends subscriptions on every connection.
-  - Backpressure comes from a bounded buffer.
-- `LISTEN` as a wake-up (e11):
-  - `id_effect_sql::pg::PgNotifications` is a never-ending `Stream<Notification>` over
-    `LISTEN`. It reconnects and resubscribes after a dropped connection.
-  - `PgNotifications::wake` feeds a `WakeSignal`, and also fires after every reconnect.
-  - `id_effect::WakeSignal` (moved from `id_effect_jobs`, which re-exports it) is a
-    generation-counted wake-up for pollers.
-  - `EventSubscription::with_wake_signal` (id_effect_rpc) wakes idle subscription readers early.
-  - `PgJobQueue::with_notify` and `PgJobQueue::listen` (feature `pg-notify`) wake job workers
-    in other processes.
-  - Polling stays the backstop everywhere. Notify-to-subscriber latency is under 50 ms locally.
-- `id_effect_test`: `Postgres::pgvector()` (`pgvector/pgvector:pg17`), `Postgres::timescaledb()`
-  (`timescale/timescaledb:latest-pg17`) and `Postgres::repository(..)`.
-- `id_effect_wasm` (e4): the browser executor.
-  - `WasmExecutor` runs fibers with `wasm_bindgen_futures::spawn_local`, sleeps on `setTimeout`
-    (gloo-timers) and reads `performance.now()`.
-  - `install()` sets the global runtime, and `runtime()` builds one.
-  - `examples/wasm-counter` is a plain web-sys page in which every click runs an `Effect`.
-- `id_effect_platform_core` (e7, portable): the platform ports with no runtime or OS dependency.
-  - `http`: `HttpClient`, `HttpRequest`, `HttpResponse`, `HttpBody`, `StreamingHttpResponse`,
-    the `HttpClientService` capability (`provide_http_client`, `execute`, `execute_stream`) and
-    the `SsrfPolicy`. `HttpBodySource` lets a transport hand `HttpBody` its live body, and
-    `SsrfPolicy::check_parsed`, `check_host` and `SsrfBlocked::new` are public for transports that
-    enforce the policy themselves.
-  - `clock`: the `Clock` port and `SystemClock` (`std::time` on native, `performance.now()` and
-    `Date.now()` in the browser).
-  - `random`: the `Random` port (random bytes from the host). `id_effect_platform::random::OsRandom`
-    implements it natively; a seeded `id_effect::Random` implements it for tests.
-- `id_effect_platform_web` (e7, portable, wasm32): the browser implementations of the ports.
-  - `FetchHttpClient` calls `fetch`. A guarded client checks the URL against its `SsrfPolicy`
-    before the call (the scheme, a literal-IP host; a relative URL is resolved against the page
-    first) and refuses redirects. Each request has a deadline (`AbortSignal.timeout`, 30 s by
-    default), and the body cap holds as chunks arrive. `execute_stream` reads the response's
-    `ReadableStream`. `dangerous_unguarded()` drops the URL check and records the opt-out.
-  - `CryptoRandom` reads `crypto.getRandomValues`.
-  - `provide_fetch_http_client` and `provide_fetch_http_client_with(policy)` are the layers.
-  - The tests run in headless Chromium and Firefox with no network (`data:` URLs, the test
-    runner's own origin, refused destinations).
-- `id_effect::testing::conformance` (e4): the executor-agnostic conformance suite, covering
-  sleep, fork/join, interruption with finalizers, finalizers on success and failure, `race` and
-  `timeout`. It runs under tokio (`tests/conformance_tokio.rs`) and in headless Chromium and
-  Firefox (`id_effect_wasm`).
-- Browser tests without a JS toolchain (ADR 0017 Q4): devenv supplies wasm-bindgen-cli at the
-  locked version, Chromium, Firefox, chromedriver and geckodriver. `cargo test --target
-  wasm32-unknown-unknown` runs `scripts/wasm-test-runner.sh`.
-- `id_effect_compute` (e3, native): the Compute Fabric's crate. Depending on it turns on
-  `id_effect`'s `compute` feature, and it re-exports the Fabric API (`ComputeFabric`,
-  `AdmissionController`, `install_fabric`, `should_parallelize`, …).
-- `id_effect_tokio::install()`: installs the default tokio runtime as the process-wide runtime.
-  Required for programs that depend on `id_effect` with `default-features = false`.
-- `scripts/portability-audit.sh` (e0): checks every workspace member on wasm32 with default
-  features off and records its blockers.
 - Platform marking (e9, ADR 0017 §5). Every workspace member declares
   `[package.metadata.id_effect] platform = "portable" | "native" | "build"`: 22 portable, 25
   native, 4 build (the proc macros, the `id-effect` tool and the trybuild harness).
@@ -199,6 +112,45 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
     `id_effect_events` depends on the `SqlClient` port, and the drivers are features.
   - CI job `browser` runs the id_effect_wasm, id_effect_platform_web and rpc-web-interop suites in
     the runner's Chrome and Firefox. It is not part of `CI Pass` until it has been green twice.
+- `scripts/portability-audit.sh` (e0): checks every workspace member on wasm32 with default
+  features off and records its blockers.
+- Browser tests without a JS toolchain (ADR 0017 Q4): devenv supplies wasm-bindgen-cli at the
+  locked version, Chromium, Firefox, chromedriver and geckodriver. `cargo test --target
+  wasm32-unknown-unknown` runs `scripts/wasm-test-runner.sh`.
+- `id_effect_sql` PostgreSQL extensions (e10):
+  - `SqlValue::Array(SqlArray)` (one-dimensional arrays such as `INT4[]` and `TEXT[]`, NULL items
+    included; the array carries its element type, so an empty array binds too) and
+    `SqlValue::Vector(Vec<f32>)` (pgvector), with the `SqlArray`, `SqlElement` and `Vector`
+    conversions. Binding a vector where the `vector` extension is missing fails with the new
+    `SqlError::ExtensionMissing { extension }`. MySQL and SQLite refuse both values.
+  - `-- no-transaction` migrations, up and down: the statements run outside a transaction
+    (`CREATE INDEX CONCURRENTLY`), and the version is still checked and recorded under the
+    advisory lock. Such scripts get no rollback and no mutual exclusion while they run, so write
+    them idempotently (`IF NOT EXISTS`).
+  - `PgSqlClient::copy_in(table, columns, Stream<Vec<SqlValue>, SqlError>)`: `COPY … FROM STDIN`
+    in batches of `COPY_BATCH_ROWS`, pulling the next batch only once the previous one is sent.
+    A failing stream or an interruption aborts the copy.
+- `LISTEN` as a wake-up (e11):
+  - `id_effect_sql::pg::PgNotifications` is a never-ending `Stream<Notification>` over
+    `LISTEN`. It reconnects and resubscribes after a dropped connection.
+  - `PgNotifications::wake` feeds a `WakeSignal`, and also fires after every reconnect.
+  - `id_effect::WakeSignal` (moved from `id_effect_jobs`, which still re-exports it as
+    `id_effect_jobs::WakeSignal`) is a generation-counted wake-up for pollers.
+  - `EventSubscription::with_wake_signal` (`id_effect_rpc`, feature `events`) wakes idle
+    subscription readers early.
+  - `PgJobQueue::with_notify` and `PgJobQueue::listen` (`id_effect_jobs` feature `pg-notify`)
+    wake job workers in other processes.
+  - Polling stays the backstop everywhere. Notify-to-subscriber latency is under 50 ms locally.
+- `id_effect_test`: `Postgres::pgvector()` (`pgvector/pgvector:pg17`), `Postgres::timescaledb()`
+  (`timescale/timescaledb:latest-pg17`) and `Postgres::repository(..)`.
+- `id_effect_platform::ws::connect(url, WsPolicy) -> Stream<WsMessage, WsError>` (feature `ws`,
+  e12): an inbound WebSocket as a stream.
+  - The host is resolved, checked against the SSRF policy, and connected to the checked address.
+  - `wss://` runs over rustls with the platform verifier.
+  - The client pings on an interval and fails with `PongTimeout` when a ping goes unanswered.
+  - A `Reconnect` schedule (any `Schedule`) redials after a drop, and the `on_connect` hook
+    re-sends subscriptions on every connection.
+  - Backpressure comes from a bounded buffer.
 - `id_effect_ai` streaming tool loop and request options (e13):
   - `ChatRequest` gains `temperature` (`with_temperature`, validated to 0–2; the Anthropic
     adapter refuses values above 1), `tool_choice` (`ToolChoice::{Auto, None, Required, Tool}`)
@@ -220,9 +172,82 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   - `ScriptedModel` streams a scripted reply's tool calls, usage and stop reason, and
     `ScriptedModel::chunks` scripts exact chunks, so the streaming loop can be tested
     deterministically.
+- [MIGRATING-0.13.1.md](docs/MIGRATING-0.13.1.md): every change a 0.13.0 user may have to act
+  on, with the manifest or source change and a `sed` rule where one applies.
 
 ### Changed
 
+- **Breaking:** `id_effect`'s `compute` feature (the Compute Fabric: rayon, sysinfo) is no longer
+  a default feature (e3, ADR 0017 Q5). Without it, bulk operations (`Stream` chunk maps and
+  filters, `Order::sort_with`) run serially, and `id_effect::compute::{ComputeFabric,
+  install_fabric, …}` and `id_effect::parallelism` do not exist. To keep 0.13.0's behaviour, add
+  `features = ["compute"]`, or depend on the new `id_effect_compute` crate. The kernel's
+  fiber-admission `Fabric` is still always built.
+- **Breaking for `default-features = false`:** `id_effect`'s tokio dependency is optional,
+  declared for non-wasm targets only and enabled by a new default feature `tokio` (e2, ADR 0017
+  §1). With default features on native nothing changes: `Runtime::global()` and
+  `Effect::block_on` still start the tokio runtime on first use. With `default-features = false`
+  (which in 0.13.0 only dropped `compute`) there is no default runtime: call
+  `id_effect_tokio::install()` or `Runtime::install` before the first blocking edge, or a blocking
+  edge that needs a fiber returns a `NoRuntimeInstalled` defect. On wasm32 the feature enables
+  nothing, so default features compile there. `TokioExecutor` and `Runtime::new` exist only with
+  the feature on native.
+- **Breaking for `default-features = false`:** `id_effect_rpc` is a facade over three crates (e6,
+  ADR 0017 §6), and re-exports them at every 0.13.0 path: the contract (`id_effect_rpc_core`),
+  the client (`id_effect_rpc_client`) and the server (`id_effect_rpc_server`). Its features keep
+  their names: `client` turns on the client's `native` feature, and the new default `server`
+  brings the server crate; `ws`, `sse`, `events`, `mesh`, `channels`, `http3`, `webtransport` and
+  `test-util` imply `server`, and `postcard` maps onto all three. A dependency with
+  `default-features = false` and none of those features loses the server paths (`RpcGroup`,
+  `RpcServer`, `registry`, `server`, `handler`, `transport`, `batch`, `resume`, …) and the server
+  half of `#[rpc::service]`: add `features = ["server"]` (and `"client"` for `RpcClient` and
+  `HttpTransport`, as at 0.13.0). `id_effect_kit`'s `rpc` feature and the fuzz crate turn
+  `server` on.
+- **Breaking for `default-features = false`:** `id_effect_ai`'s vendors call the `HttpClient`
+  port of `id_effect_platform_core`, so the crate builds for the browser with default features
+  off (e7). The reqwest client (`AiConfig::http`, `with_http`, `http_client` and the vendors'
+  `from_config`) is behind a new `native` feature, on by default; `mcp` turns it on. A 0.13.0
+  dependency with `default-features = false` adds `features = ["native"]` to keep those items.
+- **Breaking:** `id_effect_ai::CompletionChunk` is `#[non_exhaustive]` and has new fields
+  (`tool_calls`, `usage`, `stop_reason`), so a struct literal or an exhaustive struct pattern no
+  longer compiles outside the crate (e13). Build chunks with `CompletionChunk::text(..)`,
+  `CompletionChunk::end()` and the `with_*` methods, and match with `..`. A plain text chunk
+  serializes as before.
+- **Breaking for `default-features = false` (behaviour):** `id_effect_fp`'s rayon moves behind a
+  new `parallel` feature, which is on by default and enables `id_effect/compute`. With
+  `default-features = false` every bulk collection op runs serially, with no rayon and no Fabric;
+  in 0.13.0 they were parallel whatever the features.
+- `id_effect`: the kernel's clock reads go through `id_effect::time::{Instant, SystemTime}`. On
+  native those are the `std::time` types, so no signature changes there (`Executor::now()` keeps
+  its type); on wasm32 they read `performance.now()` and `Date.now()` instead of panicking.
+- `id_effect`: a blocking edge (`Effect::block_on`, `try_block_on`, `LocalEffect::block_on`)
+  settles a fiber-free effect (`succeed`, `sync`, `map`/`flat_map` chains over them) without
+  touching a runtime. Such effects no longer start the default tokio runtime.
+- The portable satellites compile on `wasm32-unknown-unknown` with default features off (e5):
+  `id_effect_optics`, `_fp`, `_fsm`, `_resilience`, `_logger`, `_config`, `_process`,
+  `_authz`, `_i18n` and `_events`. They depend on `id_effect` with `default-features = false`,
+  so they no longer force tokio on a binary. `_process` and `_resilience` read
+  `id_effect::time::Instant`. On wasm32, `_events` draws v4 ids from `crypto.getRandomValues`
+  (uuid `js`).
+- `id_effect_platform` is the native half of a split platform (e7, ADR 0017 §6). The `HttpClient`
+  port and its types, `HttpError`, the `SsrfPolicy` (`IpCidr`, `SsrfBlocked`, `forbidden_range`),
+  `uri` and the new `clock` and `random` ports are defined in `id_effect_platform_core` and
+  re-exported at every 0.13.0 path (`id_effect_platform::http::HttpClient`,
+  `id_effect_platform::error::HttpError`, `id_effect_platform::http::ssrf::SsrfPolicy`, …).
+  reqwest, the SSRF resolver and connector, HTTP/3, QUIC, ACME, WebSockets, the filesystem and
+  processes stay here. `HttpError::Reqwest` is the core crate's `reqwest` feature, which this
+  crate turns on; code that must also build without it matches `HttpError` with a wildcard arm.
+- `#[rpc::service]` and `#[derive(RpcErrorUnion)]` read the calling crate's `Cargo.toml`
+  (`proc-macro-crate`). With the facade as a dependency the expansion is that of 0.13.0, except
+  that `<Trait>Service::contract()` is built from the contract types instead of a throwaway
+  `RpcGroup` (same document). Otherwise the contract half names `id_effect_rpc_core`, and the
+  client half (`<Trait>Client<T>`) and the server half (`register`, `group`, `server`, `mount`)
+  are emitted only when `id_effect_rpc_client` and `id_effect_rpc_server` are dependencies. A
+  guarded procedure needs the server: a guard is a `RouteGuard`.
+- `id_effect_rpc::client::ws::WsClientConfig::postcard` and `WsClient::over_postcard` take any
+  `impl CodecSchemas` (new in `codec`), which `RpcGroup` implements, so passing the group still
+  compiles. Without the client's `native` feature (the browser build), `RpcClientError::Refused`
+  and `TransportError::Refused` carry a portable copy of `Problem` with the same members and JSON.
 - **The UI recipe is Dioxus** (issue #237; owner decision 2026-11-28; ADR 0012 Amendment 1 for
   L7, ADR 0015 Amendment 1 for D4). `examples/recipes/dioxus-ssr` (Dioxus `=0.7.10`) renders the
   page on the id_effect axum host and hydrates it in the browser: a typed `.public()` page route,
@@ -233,6 +258,18 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   `dioxus_recipe_ssr_renders`, `dioxus_recipe_calls_rpc`, `dioxus_recipe_serves_built_bundle` and
   `dioxus_recipe_hydrates_in_browser` (headless Chrome); CI job `recipe-dioxus` (not yet in
   `ci-pass`, which it joins after two green runs); book chapter part 6 "Dioxus recipe".
+  - The hydrated page runs browser Effects (e14). `hydrate` installs `id_effect_wasm`, and
+    "Refresh notes" calls the new `NotesFeed` service (`src/feed.rs`, one `#[public]` read-only
+    query, its contract compiled into both builds) through the generated `NotesFeedClient` over
+    `HttpTransport` on `id_effect_platform_web`'s `FetchHttpClient`, as an `Effect` run with
+    `Runtime::run(..).await`. The call keeps CSRF: the page renders the session's token into
+    `<meta name="csrf-token">` and the client sends it as `x-csrf-token`; the guarded `Notes`
+    procedures still answer the browser `401`. New test `dioxus_recipe_browser_calls_feed`, and
+    `dioxus_recipe_hydrates_in_browser` checks that a note added after the page loaded arrives
+    through the browser's own call. The recipe depends on the `id_effect_rpc` facade with
+    default features off in both builds (`server` turns on its `client` and `server`).
+- Every crate is version 0.13.1, and every intra-workspace requirement is `0.13.1`; the Dylint
+  library (`lints/id_effect_lints`) and the `labs/` workspace move in lockstep.
 
 ### Removed
 
@@ -251,6 +288,29 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   invalid JSON, so a peer could make our own re-encoding of its call or result unparseable (fuzz
   target `rpc_wire_request`). Only input that can spell the key pays a second parse. The frame
   decoder's `StrictValue` refuses the whole namespace too (it refused `RawValue` only).
+- The MCP message decoder of `id_effect_ai` (`mcp::message`) refuses the same namespace, at any
+  depth, as `DecodeError::Invalid`: a message with a key such as
+  `"$serde_json::private::RawValue"` decoded, and `Message::to_text` then wrote invalid JSON
+  (fuzz target `mcp_jsonrpc_message`, found by ClusterFuzzLite). Latent since 0.13.0.
+
+### Owner steps
+
+Not done by the release automation:
+
+- Merge `release/0.13.1` to `main`, then push the `v0.13.1` tag on the merge commit
+  (`git tag -a v0.13.1 -m "v0.13.1" && git push origin v0.13.1`). `publish.yml` publishes every
+  crate in dependency order with the `CARGO_REGISTRY_TOKEN` secret (owner decision O4, ADR 0017
+  Q2: published although breaking), including the first publication of `id_effect_wasm`,
+  `id_effect_compute`, `id_effect_rpc_core`, `id_effect_rpc_client`, `id_effect_rpc_server`,
+  `id_effect_platform_core` and `id_effect_platform_web` (crates.io creates them on first
+  publish).
+- Witness the full CI matrix green on the release PR (native and `portability`), and the
+  `browser` and `recipe-dioxus` jobs, which join `CI Pass` only after two green runs.
+- Known open: tier conformance's density rule `N` fails for `id_effect_rpc_client` and
+  `id_effect_rpc_server`, whose integration suite stays in `crates/id_effect_rpc/tests` (e6); it
+  needs an owner decision. Still open from earlier releases: the 0.10.1 GitHub Security
+  Advisories (`sec.supply#7`), ADR 0013 acceptance (0.11 D22), the OpenSSF Best Practices badge
+  (0.11 D16), `sudo tc` on the bench runner (0.12 D16).
 
 ## 0.13.0 — 2026-10-25 — Breadth
 

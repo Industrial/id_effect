@@ -22,7 +22,7 @@ default = ["parallel"]
 parallel = ["dep:rayon", "id_effect/compute"]
 
 [dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0" }
+id_effect = { path = "../id_effect", version = "0.13.1" }
 im = "15"
 rayon = { version = "1.12", optional = true }
 

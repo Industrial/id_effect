@@ -303,9 +303,29 @@ let security = SecurityLayer::recommended(CookieKey::generate())
 # let _ = security;
 ```
 
-The browser never holds the service token and makes no RPC call of its own. For interactive
-calls from the browser, add a session-authenticated route (with the CSRF header), not the
-service token.
+The browser never holds the service token. Its own RPC call goes to a second service,
+`NotesFeed` (`src/feed.rs`), whose one procedure is a `#[public]` read-only query returning what
+the page already shows. The contract is compiled into both builds; the server registers both
+services in one `RpcGroup` under the same `POST /rpc`, and the guarded `Notes` procedures stay
+out of the browser's reach.
+
+```rust,ignore
+#[rpc::service(version = 1)]
+pub trait NotesFeed {
+  #[query]
+  #[public]
+  fn notes(&self) -> Effect<Vec<Note>, Never, DynEnv>;
+}
+```
+
+"Refresh notes" calls it from the browser as an `Effect`: `hydrate` installs `id_effect_wasm`
+(`id_effect_wasm::install()`), and the click runs the generated `NotesFeedClient` over
+`HttpTransport` on `id_effect_platform_web`'s `FetchHttpClient` (`fetch`, SSRF guard kept, only
+the page's host allowed) with `Runtime::run(..).await`. Because the call carries the session
+cookie, the CSRF layer checks it: the page renders the session's token into
+`<meta name="csrf-token">` (the `CsrfToken` extractor), and the client sends it as
+`x-csrf-token` (`HttpTransport::with_header`). Writes from the browser would follow the same
+shape on a session-authenticated procedure, never with the service token.
 
 ## Building without npm or `dx`
 
@@ -346,8 +366,13 @@ cargo nextest run --manifest-path examples/recipes/dioxus-ssr/Cargo.toml
   no data.
 - `dioxus_recipe_serves_built_bundle`: the real bundle; required in CI
   (`DIOXUS_RECIPE_REQUIRE_SITE=1`), skipped locally when it has not been built.
+- `dioxus_recipe_browser_calls_feed`: the browser's call, natively — the page's CSRF token and
+  cookie admit `NotesFeed.notes`; without the token it is `403`; `Notes.list` with them is still
+  `401` (no service token).
 - `dioxus_recipe_hydrates_in_browser`: headless Chromium under the real CSP — the counter counts
-  once hydrated and the notes survive hydration; required in CI (`ID_EFFECT_REQUIRE_BROWSER=1`).
+  once hydrated, the notes survive hydration, and "Refresh notes" brings a note added after the
+  page loaded, through the browser's own `fetch` RPC call on `id_effect_wasm`; required in CI
+  (`ID_EFFECT_REQUIRE_BROWSER=1`).
 
 The CI job `recipe-dioxus` installs the pinned toolchain with the wasm target and
 `wasm-bindgen-cli`, checks that the recipe's `Cargo.lock` still matches the workspace crates,

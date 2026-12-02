@@ -1,6 +1,7 @@
 //! The recipe end to end, on a real loopback listener: the Dioxus page rendered by the id_effect
-//! host with data fetched through the generated `NotesClient`, the secure stack around it, and
-//! the guarded `Notes` procedures called by that client directly.
+//! host with data fetched through the generated `NotesClient`, the secure stack around it, the
+//! guarded `Notes` procedures called by that client directly, and the public `NotesFeed`
+//! procedure called the way the browser calls it (the page's CSRF token and cookie).
 //!
 //! `dioxus_recipe_serves_built_bundle` checks the real wasm bundle (`scripts/build-site.sh`); it
 //! is skipped when the bundle is absent unless `DIOXUS_RECIPE_REQUIRE_SITE=1` (CI), which turns a
@@ -12,6 +13,7 @@ use std::path::{Path, PathBuf};
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use dioxus_recipe::app::NOTES_UNAVAILABLE;
+use dioxus_recipe::feed::{self, NotesFeedService};
 use dioxus_recipe::rpc::{
   MAX_TITLE, NewNote, NoteError, NoteStore, NotesService, SERVICE_TOKEN_POLICY,
 };
@@ -126,6 +128,14 @@ fn script_tags(page: &str) -> Vec<&str> {
     .collect()
 }
 
+/// The CSRF token of the page's `<meta name="csrf-token">`.
+fn csrf_meta(page: &str) -> String {
+  let tag = format!("<meta name=\"{}\" content=\"", feed::CSRF_META);
+  let start = page.find(&tag).expect("the CSRF meta tag") + tag.len();
+  let len = page[start..].find('"').expect("closing quote");
+  page[start..start + len].to_owned()
+}
+
 /// Run an effect of the generated client to its result.
 async fn run<A, E>(effect: Effect<A, E, HNil>) -> Result<A, E>
 where
@@ -221,6 +231,8 @@ async fn dioxus_recipe_ssr_renders() {
   assert_eq!(header(&headers, header::X_FRAME_OPTIONS), "DENY");
   assert_eq!(header(&headers, header::X_CONTENT_TYPE_OPTIONS), "nosniff");
   assert!(header(&headers, header::SET_COOKIE).starts_with("__Host-"));
+  // The CSRF token the browser echoes on its own RPC calls.
+  assert!(!csrf_meta(&page).is_empty(), "{page}");
 
   // A fresh nonce per response.
   let (_, again, _) = get(&host.app, "/").await;
@@ -269,6 +281,15 @@ async fn dioxus_recipe_ssr_renders() {
       },
       "{}",
       procedure.name
+    );
+  }
+  // The browser's read-only feed is the one public procedure.
+  for procedure in &NotesFeedService::contract().procedures {
+    assert!(
+      matches!(procedure.access, ProcedureAccess::Public { .. }),
+      "{}: {:?}",
+      procedure.name,
+      procedure.access
     );
   }
   assert!(
@@ -365,6 +386,60 @@ async fn dioxus_recipe_calls_rpc() {
   assert!(!visible(&page).contains(">seed</li>"), "{page}");
 }
 
+/// A `POST /rpc` shaped like the browser's: same-origin, with the session cookie, and the CSRF
+/// token when given; no bearer token.
+fn browser_call(tag: &str, cookie: &str, csrf: Option<&str>) -> Request<Body> {
+  let body = serde_json::json!({"tag": tag, "payload": null}).to_string();
+  let mut request = Request::post("/rpc")
+    .header(header::CONTENT_TYPE, "application/json")
+    .header("x-rpc", "1")
+    .header(header::COOKIE, cookie);
+  if let Some(token) = csrf {
+    request = request.header(feed::CSRF_HEADER, token);
+  }
+  request.body(Body::from(body)).expect("request")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn dioxus_recipe_browser_calls_feed() {
+  let host = start(NoteStore::with_titles(["seed"]), stub_site()).await;
+
+  // The page hands the browser a CSRF token and sets the session cookie it belongs to.
+  let (status, headers, page) = get(&host.app, "/").await;
+  assert_eq!(status, StatusCode::OK, "{page}");
+  let token = csrf_meta(&page);
+  let cookie = header(&headers, header::SET_COOKIE)
+    .split(';')
+    .next()
+    .expect("the cookie pair")
+    .to_owned();
+  assert_eq!(
+    feed::CSRF_HEADER,
+    id_effect_axum::server::security::CSRF_HEADER
+  );
+
+  // The browser's call: the public feed answers with the notes.
+  let (status, _, body) = send(
+    &host.app,
+    browser_call("NotesFeed.notes", &cookie, Some(&token)),
+  )
+  .await;
+  assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+  let result: serde_json::Value = serde_json::from_slice(&body).expect("json");
+  assert_eq!(
+    result.pointer("/exit/value/0/title"),
+    Some(&serde_json::json!("seed")),
+    "{result}"
+  );
+
+  // Without the token CSRF stops it (403); with it, the guarded `Notes` procedures still refuse
+  // the browser, which has no service token (401).
+  let (status, _, _) = send(&host.app, browser_call("NotesFeed.notes", &cookie, None)).await;
+  assert_eq!(status, StatusCode::FORBIDDEN);
+  let (status, _, _) = send(&host.app, browser_call("Notes.list", &cookie, Some(&token))).await;
+  assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
 /// The bundle `scripts/build-site.sh` wrote (`DIOXUS_RECIPE_SITE_ROOT`, default `target/site`).
 fn built_site() -> PathBuf {
   std::env::var_os("DIOXUS_RECIPE_SITE_ROOT")
@@ -421,6 +496,14 @@ async fn dioxus_recipe_serves_built_bundle() {
 /// bundle required; a missing one fails the test instead of skipping it).
 const REQUIRE_BROWSER: &str = "ID_EFFECT_REQUIRE_BROWSER";
 
+/// A free loopback port for Chromium's debugging endpoint.
+fn free_port() -> u16 {
+  std::net::TcpListener::bind("127.0.0.1:0")
+    .and_then(|listener| listener.local_addr())
+    .expect("an ephemeral port")
+    .port()
+}
+
 /// `#counter`'s text after clicking it, from inside the page.
 const CLICK_COUNTER: &str =
   "(() => { const b = document.getElementById('counter'); b.click(); return b.textContent; })()";
@@ -453,14 +536,19 @@ async fn dioxus_recipe_hydrates_in_browser() {
   );
   let host = start(NoteStore::seeded(), site).await;
   let url = format!("http://{}/", host.addr);
+  let writer = client(host.addr, Some(TOKEN));
+  let rt = tokio::runtime::Handle::current();
 
   // Headless Chromium loads the page under the host's real CSP: the nonce'd module script must
   // run, the wasm must compile (`'wasm-unsafe-eval'`), and the counter must start counting.
-  let (before, after, notes) = tokio::task::spawn_blocking(move || {
+  let (before, after, notes, refreshed) = tokio::task::spawn_blocking(move || {
     let options = LaunchOptions::default_builder()
       .headless(true)
       .sandbox(false)
       .idle_browser_timeout(Duration::from_secs(120))
+      // A port the OS hands out: headless_chrome's own probe binds fixed ports 8000–8999, which
+      // a sandbox that allows only ephemeral binds refuses ("no available ports").
+      .port(Some(free_port()))
       .build()
       .expect("launch options");
     let browser = Browser::new(options).expect("Chromium on PATH (ID_EFFECT_REQUIRE_BROWSER=1)");
@@ -486,10 +574,31 @@ async fn dioxus_recipe_hydrates_in_browser() {
       std::thread::sleep(Duration::from_millis(100));
     };
     let after = clicks(&text(CLICK_COUNTER));
-    let notes = text(
-      "Array.from(document.querySelectorAll('#notes li')).map(li => li.textContent).join('|')",
-    );
-    (before, after, notes)
+    let list =
+      "Array.from(document.querySelectorAll('#notes li')).map(li => li.textContent).join('|')";
+    let notes = text(list);
+
+    // A note added after the page loaded reaches it only through the browser's own call:
+    // "Refresh notes" runs `NotesFeed.notes` over `fetch` as an Effect on id_effect_wasm.
+    rt.block_on(run(writer.add(NewNote {
+      title: "Fetched by the browser".to_owned(),
+    })))
+    .expect("add");
+    text("(() => { document.getElementById('refresh').click(); return ''; })()");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let refreshed = loop {
+      let shown = text(list);
+      if shown.ends_with("|Fetched by the browser") {
+        break shown;
+      }
+      assert!(
+        Instant::now() < deadline,
+        "the browser never refreshed the notes: {shown:?}, error: {:?}",
+        text("(document.querySelector('.error') || {}).textContent || ''")
+      );
+      std::thread::sleep(Duration::from_millis(100));
+    };
+    (before, after, notes, refreshed)
   })
   .await
   .expect("browser thread");
@@ -501,4 +610,7 @@ async fn dioxus_recipe_hydrates_in_browser() {
     "Rendered by Dioxus on the id_effect host|Loaded through the generated NotesClient|\
      Hydrated in the browser by the wasm build"
   );
+  // The browser's RPC call (fetch, the page's CSRF token, the id_effect_wasm runtime) returned
+  // every note, the new one included.
+  assert_eq!(refreshed, format!("{notes}|Fetched by the browser"));
 }

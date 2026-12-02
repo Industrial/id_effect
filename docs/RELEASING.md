@@ -14,8 +14,8 @@ serves against the attestation and creates the GitHub Release.
 3. Merge to `main`, then tag the merge commit and push the tag; GitHub Actions does the release:
 
    ```bash
-   git tag -a v0.13.0 -m "v0.13.0"
-   git push origin v0.13.0
+   git tag -a v0.13.1 -m "v0.13.1"
+   git push origin v0.13.1
    ```
 
 To rehearse, run the workflow by hand (Actions → Publish to crates.io → Run workflow) with
@@ -64,7 +64,10 @@ environment, as up to 0.10.1; `publish-crate.sh` hands it to cargo with `cargo l
 The token also publishes a crate's first version, so a new crate needs no owner step: the
 0.13.0 crates `id_effect_ai`, `id_effect_admin` and `id_effect_i18n` are created on crates.io by
 their first publish. The owner kept this flow for 0.13.0 on 2026-10-24 (#118); the accepted
-risks are S3 and S6 in [`docs/security/findings.json`](security/findings.json).
+risks are S3 and S6 in [`docs/security/findings.json`](security/findings.json). The 0.13.1
+crates `id_effect_wasm`, `id_effect_compute`, `id_effect_rpc_core`, `id_effect_rpc_client`,
+`id_effect_rpc_server`, `id_effect_platform_core` and `id_effect_platform_web` are created the
+same way.
 
 ### Owner steps (D15)
 

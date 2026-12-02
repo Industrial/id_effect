@@ -81,15 +81,21 @@ cargo nextest run --manifest-path examples/recipes/dioxus-ssr/Cargo.toml
   the wrong token renders "unavailable" and no data (fail closed).
 - `dioxus_recipe_serves_built_bundle` — the real bundle from `scripts/build-site.sh`, served with
   its media types. Skipped when absent, unless `DIOXUS_RECIPE_REQUIRE_SITE=1` (CI).
+- `dioxus_recipe_browser_calls_feed` — the browser's call, natively: with the page's CSRF token
+  and cookie, `NotesFeed.notes` answers; without the token it is `403` (CSRF); `Notes.list` with
+  them is still `401` (the browser has no service token).
 - `dioxus_recipe_hydrates_in_browser` — headless Chromium loads the page under the real CSP,
-  the counter starts counting (the wasm attached) and the notes survive hydration. Skipped unless
+  the counter starts counting (the wasm attached), the notes survive hydration, and "Refresh
+  notes" shows a note added after the page loaded, fetched by the browser itself over `fetch` as
+  an `Effect` on `id_effect_wasm`. Skipped unless
   `ID_EFFECT_REQUIRE_BROWSER=1` (CI), which needs Chromium on `PATH` (or `CHROME=<path>`) and the
   built bundle.
 
 ## Secure by default
 
 - **Typed routes, deny by default.** `GET /`, `GET /pkg/{*file}` and `GET /recipe.css` are
-  `.public()` endpoints; `POST /rpc` carries the `Notes` procedures, each `#[guard(ServiceToken)]`.
+  `.public()` endpoints; `POST /rpc` carries the `Notes` procedures, each `#[guard(ServiceToken)]`,
+  and the browser's read-only `NotesFeed.notes`, `#[public]`.
   Any other path is a `404` from the typed router. `serve_dioxus_application` is not used: it
   would add an untyped catch-all fallback and the server-function routes.
 - **The 0.11 security stack.** `SecurityLayer::recommended`: CSRF on every unsafe method, the
@@ -101,18 +107,24 @@ cargo nextest run --manifest-path examples/recipes/dioxus-ssr/Cargo.toml
   browsers require to compile WebAssembly under a CSP; it does not allow JavaScript `eval`.
 - **Service token, server side only.** The renderer calls `/rpc` with `Authorization: Bearer`
   and no cookie; `csrf_exempt_bearer()` lets exactly such calls skip the CSRF check (a browser
-  cannot send them cross-site on its own). The browser never sees the token and makes no RPC
-  call: the data arrives in the page's hydration data (a `use_server_future`, not a server
-  function).
+  cannot send them cross-site on its own). The browser never sees the token: the first data
+  arrives in the page's hydration data (a `use_server_future`, not a server function).
+- **Browser Effects, CSRF kept.** "Refresh notes" calls `NotesFeed.notes` (`src/feed.rs`: a
+  `#[public]` read-only query, the same list the page shows) from the browser: the generated
+  `NotesFeedClient` over `HttpTransport` on `id_effect_platform_web`'s `FetchHttpClient`, run as
+  an `Effect` on the `id_effect_wasm` runtime `hydrate` installs. The call carries the session
+  cookie, so it echoes the page's CSRF token (`<meta name="csrf-token">`, rendered from the
+  `CsrfToken` extractor) as `x-csrf-token`. The fetch client's SSRF guard allows only the page's
+  host. The guarded `Notes` procedures answer the browser `401`.
 - **SSRF guard kept.** The platform HTTP client still refuses private and loopback addresses;
   only the RPC host is allowlisted (`HttpClientConfig::allow_hosts`).
 - **No `dangerous_*` opt-out** is taken; the test asserts the posture registry is empty.
 
 ## Where to go from here
 
-- Interactive calls from the browser: a browser RPC client with the CSRF header on a
-  session-authenticated route, not the service token. (Dioxus server functions would work too,
-  but they bypass the typed router's access report; keep data on id_effect RPC.)
+- Writes from the browser: the `NotesFeed` pattern (the CSRF header, `fetch`, `id_effect_wasm`)
+  on a session-authenticated procedure, never the service token. (Dioxus server functions would
+  work too, but they bypass the typed router's access report; keep data on id_effect RPC.)
 - Several pages: `dioxus-router` with one typed `.public()` (or `.guard(..)`) endpoint per route.
 - Production: a `--release` server (a debug build also writes Dioxus's hydration debug types
   and source locations into the page), `wasm-opt -Oz` on `dioxus_recipe_bg.wasm` (binaryen,

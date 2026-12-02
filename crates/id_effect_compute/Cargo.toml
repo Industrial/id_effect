@@ -20,7 +20,7 @@ name = "id_effect_compute"
 # on kernel internals (`run`, `fork_all`, the fiber-admission `Fabric`), and the kernel's bulk
 # operations call back into it, so it cannot leave the kernel crate without a dependency cycle.
 # This crate is its native home: depending on it turns the feature on and names the API.
-id_effect = { path = "../id_effect", version = "0.13.0", default-features = false, features = [
+id_effect = { path = "../id_effect", version = "0.13.1", default-features = false, features = [
   "compute",
 ] }
 

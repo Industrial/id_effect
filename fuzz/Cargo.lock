@@ -1244,7 +1244,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "flume 0.12.0",
  "futures",
@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_admin"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -1275,7 +1275,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_ai"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "base64 0.22.1",
  "id_effect",
@@ -1291,7 +1291,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_auth"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -1311,7 +1311,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_authz"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_axum"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1353,7 +1353,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_config"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "figment",
  "id_effect",
@@ -1392,7 +1392,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_i18n"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "fluent-bundle",
  "fluent-langneg",
@@ -1403,11 +1403,11 @@ dependencies = [
 
 [[package]]
 name = "id_effect_macro"
-version = "0.13.0"
+version = "0.13.1"
 
 [[package]]
 name = "id_effect_node"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -1427,7 +1427,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_platform"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bytes",
  "getrandom 0.3.4",
@@ -1444,7 +1444,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_platform_core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "futures",
  "http",
@@ -1456,7 +1456,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_proc_macro"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1465,21 +1465,21 @@ dependencies = [
 
 [[package]]
 name = "id_effect_process"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
 ]
 
 [[package]]
 name = "id_effect_resilience"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
 ]
 
 [[package]]
 name = "id_effect_rpc"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect_rpc_client",
  "id_effect_rpc_core",
@@ -1488,7 +1488,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_rpc_client"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "futures-util",
  "http",
@@ -1505,7 +1505,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_rpc_core"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1523,7 +1523,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_rpc_macros"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1533,7 +1533,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_rpc_server"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1557,7 +1557,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_sql"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_proc_macro",

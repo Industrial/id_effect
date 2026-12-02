@@ -26,11 +26,11 @@ axum = ["dep:axum"]
 # Base64url (no padding) for cursors and resume session ids (`wire`).
 base64 = "0.22.1"
 http = "1"
-id_effect = { path = "../id_effect", version = "0.13.0", default-features = false, features = [
+id_effect = { path = "../id_effect", version = "0.13.1", default-features = false, features = [
   "schema-serde",
 ] }
 # `#[rpc::service]` and `#[derive(RpcErrorUnion)]` (re-exported as `service` / `RpcErrorUnion`).
-id_effect_rpc_macros = { path = "../id_effect_rpc_macros", version = "0.13.0" }
+id_effect_rpc_macros = { path = "../id_effect_rpc_macros", version = "0.13.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

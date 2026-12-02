@@ -22,7 +22,7 @@ default = []
 reqwest = ["dep:reqwest"]
 
 [dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0", default-features = false }
+id_effect = { path = "../id_effect", version = "0.13.1", default-features = false }
 # `futures::lock::Mutex`: the async lock behind `HttpBody` (no runtime needed).
 futures = { version = "0.3", default-features = false, features = ["std"] }
 http = { version = "1" }

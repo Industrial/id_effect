@@ -61,12 +61,12 @@ webtransport = ["http3", "ws", "postcard", "id_effect_rpc_server/webtransport"]
 test-util = ["server", "id_effect_rpc_server/test-util"]
 
 [dependencies]
-id_effect_rpc_client = { path = "../id_effect_rpc_client", version = "0.13.0" }
-id_effect_rpc_core = { path = "../id_effect_rpc_core", version = "0.13.0" }
-id_effect_rpc_server = { path = "../id_effect_rpc_server", version = "0.13.0", optional = true }
+id_effect_rpc_client = { path = "../id_effect_rpc_client", version = "0.13.1" }
+id_effect_rpc_core = { path = "../id_effect_rpc_core", version = "0.13.1" }
+id_effect_rpc_server = { path = "../id_effect_rpc_server", version = "0.13.1", optional = true }
 # The native `HttpClientService` (reqwest) a 0.13.0 `client` user builds; `http3` turns on its
 # HTTP/3 client.
-id_effect_platform = { path = "../id_effect_platform", version = "0.13.0", optional = true }
+id_effect_platform = { path = "../id_effect_platform", version = "0.13.1", optional = true }
 
 [dev-dependencies]
 # What the tests, examples and benches name directly (normal dependencies of this crate until

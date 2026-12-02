@@ -61,15 +61,15 @@ futures-util = { version = "=0.3.34", default-features = false, features = [
   "std",
 ] }
 http = "1"
-id_effect = { path = "../id_effect", version = "0.13.0", default-features = false, features = [
+id_effect = { path = "../id_effect", version = "0.13.1", default-features = false, features = [
   "schema-serde",
 ] }
 # `Secret` bearer tokens of `HttpTransport::with_bearer` (portable with default features off).
-id_effect_config = { path = "../id_effect_config", version = "0.13.0", default-features = false }
+id_effect_config = { path = "../id_effect_config", version = "0.13.1", default-features = false }
 # The `HttpClient` port the HTTP and SSE clients call through (reqwest on native, fetch in the
 # browser).
-id_effect_platform_core = { path = "../id_effect_platform_core", version = "0.13.0" }
-id_effect_rpc_core = { path = "../id_effect_rpc_core", version = "0.13.0" }
+id_effect_platform_core = { path = "../id_effect_platform_core", version = "0.13.1" }
+id_effect_rpc_core = { path = "../id_effect_rpc_core", version = "0.13.1" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -77,7 +77,7 @@ thiserror = "2"
 # wasm32. The WebSocket client (feature `transport-native`) adds the runtime.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 # Optional dependencies of the features above.
-id_effect_axum = { path = "../id_effect_axum", version = "0.13.0", optional = true }
+id_effect_axum = { path = "../id_effect_axum", version = "0.13.1", optional = true }
 tokio-tungstenite = { version = "=0.29.0", optional = true, default-features = false, features = [
   "connect",
   "handshake",

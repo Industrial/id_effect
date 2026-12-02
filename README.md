@@ -29,7 +29,7 @@ It is growing into a batteries-included platform ([ADR 0012](docs/adrs/0012-plat
 
 - **Read online:** [Typed Effects in Rust](https://industrial.github.io/id_effect/) (GitHub Pages)
 - **Terminology:** [Glossary](https://industrial.github.io/id_effect/appendix-c-glossary.html)
-- **Upgrading:** [Migration guide to 0.7](docs/MIGRATION-0.7.md) (from 0.6), [to 0.6](docs/MIGRATION-0.6.md) (from 0.4 / 0.5), and the [CHANGELOG](CHANGELOG.md)
+- **Upgrading:** [Migration guide to 0.13.1](docs/MIGRATING-0.13.1.md) (from 0.13.0; breaking, and `cargo update` moves `^0.13` onto it), [to 0.13](docs/MIGRATION-0.13.md) (from 0.12), [to 0.7](docs/MIGRATION-0.7.md) (from 0.6), [to 0.6](docs/MIGRATION-0.6.md) (from 0.4 / 0.5), the other `docs/MIGRATION-*.md` guides, and the [CHANGELOG](CHANGELOG.md)
 - **Stability:** [semver, deprecation and MSRV policy](docs/STABILITY.md)
 - **Source:** [`crates/id_effect/book/`](crates/id_effect/book/) (build locally with `mdbook build crates/id_effect/book`)
 
@@ -235,8 +235,8 @@ devenv shell -- pre-push
 #    keep labs/Cargo.toml in lockstep) and move CHANGELOG "Unreleased" under the version.
 # 2. bash scripts/validate-crate-packaging.sh   # publish order + packaging check
 # 3. Merge, then tag the merge commit with an annotated tag; CI publishes in dependency order
-git tag -a v0.13.0 -m "v0.13.0"
-git push origin v0.13.0
+git tag -a v0.13.1 -m "v0.13.1"
+git push origin v0.13.1
 ```
 
 The publish order has one source: `scripts/validate-crate-packaging.sh --print-order`. Labs crates are never published.
