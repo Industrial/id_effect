@@ -29,6 +29,10 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   install_fabric, …}` do not exist. To keep 0.13.0's behaviour, add `features = ["compute"]`, or
   depend on the new `id_effect_compute` crate. The kernel's fiber-admission `Fabric` is still
   always built.
+- The portable satellites compile on `wasm32-unknown-unknown` with default features off (e5):
+  `id_effect_optics`, `_fp`, `_fsm`, `_resilience`, `_logger`, `_config`, `_process`,
+  `_authz`, `_i18n` and `_events`. `_process` and `_resilience` read `id_effect::time::Instant`.
+  On wasm32, `_events` draws v4 ids from `crypto.getRandomValues` (uuid `js`).
 - `id_effect_fp`: rayon moves behind a new `parallel` feature, which is on by default and enables
   `id_effect/compute`. With `default-features = false` every bulk collection op runs serially,
   with no rayon and no Fabric.

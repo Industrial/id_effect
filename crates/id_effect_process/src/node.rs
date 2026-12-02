@@ -13,9 +13,9 @@
 //! held across an await) and spawn fibers, so they are safe from plain code and
 //! from inside any async runtime.
 
+use id_effect::time::Instant;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 use id_effect::{Effect, Executor, Runtime, succeed};
 

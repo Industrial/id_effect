@@ -3,7 +3,7 @@
 //! Refill is measured on the running fiber's executor clock, so on a
 //! [`TestExecutor`](id_effect::TestExecutor) it follows virtual time.
 
-use std::time::Instant;
+use id_effect::time::Instant;
 
 use id_effect::{Effect, Ref, fail, succeed};
 

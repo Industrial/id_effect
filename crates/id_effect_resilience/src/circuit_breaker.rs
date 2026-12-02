@@ -7,7 +7,8 @@
 //! [`TestExecutor`](id_effect::TestExecutor) it is virtual time: a program that sleeps
 //! `reset_after` sees the breaker half-open without any real wait.
 
-use std::time::{Duration, Instant};
+use id_effect::time::Instant;
+use std::time::Duration;
 
 use id_effect::Or;
 use id_effect::{Effect, Ref, fail};

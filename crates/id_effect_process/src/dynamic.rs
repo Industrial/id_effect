@@ -1,9 +1,10 @@
 //! [`DynamicSupervisor`] — on-demand, homogeneous children
 //! (BEAM's `DynamicSupervisor` / Horde's dynamic children).
 
+use id_effect::time::Instant;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use id_effect::Never;
 use id_effect::{Effect, HNil, succeed, sync};
