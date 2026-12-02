@@ -70,7 +70,12 @@ cluster = [
 # The `#[rpc::service]` expansion names `::id_effect_rpc`: keep that crate as a dependency too.
 # With `cluster`, also channels and mesh RPC (`id_effect_rpc/channels`, `id_effect_rpc/mesh`);
 # with `events`, subscriptions backed by an event log; with `http3`, RPC over HTTP/3.
-rpc = ["web", "dep:id_effect_rpc", "id_effect_rpc/client", "id_effect_rpc/server"]
+rpc = [
+  "web",
+  "dep:id_effect_rpc",
+  "id_effect_rpc/client",
+  "id_effect_rpc/server",
+]
 # Every RPC kind over one WebSocket (`GET /rpc/ws`, resume across reconnects) and subscriptions
 # and server streams over server-sent events, client and server, on top of `rpc`.
 rpc-ws = ["rpc", "id_effect_rpc/ws", "id_effect_rpc/sse"]

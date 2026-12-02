@@ -26,7 +26,11 @@ name = "id_effect_rpc_server"
 [features]
 default = []
 # `postcard`: the binary codec negotiated per connection (D13).
-postcard = ["dep:postcard", "id_effect_rpc_core/postcard", "id_effect_rpc_client/postcard"]
+postcard = [
+  "dep:postcard",
+  "id_effect_rpc_core/postcard",
+  "id_effect_rpc_client/postcard",
+]
 # `ws`: every kind over WebSocket frames (`transport::ws`, on id_effect_axum's realtime layer),
 # and the native WebSocket client (`client::ws`, id_effect_rpc_client's `transport-native`).
 ws = [

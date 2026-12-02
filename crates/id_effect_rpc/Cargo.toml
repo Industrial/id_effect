@@ -35,7 +35,11 @@ postcard = [
 ]
 # `ws`: every kind over WebSocket frames, server (`transport::ws`) and client (`client::ws`,
 # id_effect_rpc_client's `transport-native`: tokio-tungstenite over rustls, F40).
-ws = ["server", "id_effect_rpc_server/ws", "id_effect_rpc_client/transport-native"]
+ws = [
+  "server",
+  "id_effect_rpc_server/ws",
+  "id_effect_rpc_client/transport-native",
+]
 # `sse`: subscriptions and server streams over server-sent events (`transport::sse`, `client::sse`).
 sse = ["server", "id_effect_rpc_server/sse", "id_effect_rpc_client/sse"]
 # `events`: subscriptions backed by an id_effect_events `EventLog` (cursor = global position).
@@ -45,7 +49,12 @@ mesh = ["server", "postcard", "id_effect_rpc_server/mesh"]
 # `channels`: topics and presence on mesh process groups, `JoinPolicy` (default deny).
 channels = ["mesh", "id_effect_rpc_server/channels"]
 # `http3`: RPC over HTTP/3 on the host's shared QUIC endpoint (server and client).
-http3 = ["client", "server", "id_effect_rpc_server/http3", "id_effect_platform/http3"]
+http3 = [
+  "client",
+  "server",
+  "id_effect_rpc_server/http3",
+  "id_effect_platform/http3",
+]
 # `webtransport`: two-way streams and subscriptions over WebTransport sessions.
 webtransport = ["http3", "ws", "postcard", "id_effect_rpc_server/webtransport"]
 # `test-util`: the in-process transport, contract fixtures and transport test helpers.
@@ -73,7 +82,9 @@ id_effect = { path = "../id_effect", features = ["schema-serde", "compute"] }
 id_effect_authz = { path = "../id_effect_authz" }
 id_effect_config = { path = "../id_effect_config", default-features = false }
 id_effect_process = { path = "../id_effect_process" }
-postcard = { version = "=1.1.3", default-features = false, features = ["use-std"] }
+postcard = { version = "=1.1.3", default-features = false, features = [
+  "use-std",
+] }
 rand = "0.9"
 rustls = "0.23.46"
 serde = { version = "1", features = ["derive"] }
@@ -84,7 +95,9 @@ tokio-tungstenite = { version = "=0.29.0", default-features = false, features = 
   "__rustls-tls",
 ] }
 tracing = "0.1"
-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
+tungstenite = { version = "=0.29.0", default-features = false, features = [
+  "handshake",
+] }
 uuid = { version = "1", features = ["v4"] }
 # Path-only dev-dependencies (cargo publish resolves path+version dev-deps on crates.io).
 id_effect_events = { path = "../id_effect_events", features = ["pg"] }

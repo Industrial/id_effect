@@ -81,7 +81,13 @@ rustls-platform-verifier = { version = "=0.7.1", optional = true }
 [dev-dependencies]
 # Default features on native: the lazy tokio runtime.
 id_effect = { path = "../id_effect", features = ["schema-serde"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "time", "net"] }
+tokio = { version = "1", features = [
+  "macros",
+  "rt-multi-thread",
+  "io-util",
+  "time",
+  "net",
+] }
 
 [[example]]
 name = "010_http_client"
