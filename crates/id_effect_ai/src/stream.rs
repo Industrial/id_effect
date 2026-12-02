@@ -15,19 +15,243 @@
 use id_effect::{Effect, HList, Selector, Stream, need};
 use serde::{Deserialize, Serialize};
 
-use crate::chat::{ChatRequest, LanguageModelService};
+use crate::chat::{ChatRequest, ChatResponse, LanguageModelService, ToolCall, Usage};
 use crate::error::AiError;
 
 /// Cap on one server-sent event (its pending line plus accumulated fields): 1 MiB.
 pub const MAX_SSE_EVENT_BYTES: usize = 1024 * 1024;
 
-/// One streamed token or delta from the model.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// One streamed piece of a completion: a text delta, tool-call deltas, the usage and stop reason
+/// the vendor reports, or the end of the stream. Build it with [`CompletionChunk::text`] or
+/// [`CompletionChunk::end`] and the `with_*` methods (non-exhaustive, so fields can be added
+/// without a break). [`StreamAccumulator`] folds a stream of them into a [`ChatResponse`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct CompletionChunk {
-  /// Token text.
+  /// Token text (empty when the chunk carries only tool-call deltas, usage or the end).
   pub delta: String,
   /// True on final chunk.
   pub done: bool,
+  /// Pieces of the tool calls the model is writing (see [`ToolCallDelta`]).
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub tool_calls: Vec<ToolCallDelta>,
+  /// Token usage the vendor reported in this event. Vendors report it in parts (Anthropic: the
+  /// prompt tokens first, the generated tokens at the end), so a field it did not report is 0
+  /// and a consumer keeps the largest value seen per field, as [`StreamAccumulator`] does.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub usage: Option<Usage>,
+  /// Why generation stopped, when this event says so (`stop`, `tool_calls`, `end_turn`,
+  /// `tool_use`, ...).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub stop_reason: Option<String>,
+}
+
+impl CompletionChunk {
+  /// A text delta.
+  pub fn text(delta: impl Into<String>) -> Self {
+    Self {
+      delta: delta.into(),
+      ..Self::default()
+    }
+  }
+
+  /// The final chunk (no text).
+  pub fn end() -> Self {
+    Self {
+      done: true,
+      ..Self::default()
+    }
+  }
+
+  /// Sets [`done`](Self::done).
+  #[must_use]
+  pub fn with_done(mut self, done: bool) -> Self {
+    self.done = done;
+    self
+  }
+
+  /// Sets [`tool_calls`](Self::tool_calls).
+  #[must_use]
+  pub fn with_tool_calls(mut self, tool_calls: Vec<ToolCallDelta>) -> Self {
+    self.tool_calls = tool_calls;
+    self
+  }
+
+  /// Sets [`usage`](Self::usage).
+  #[must_use]
+  pub fn with_usage(mut self, usage: Usage) -> Self {
+    self.usage = Some(usage);
+    self
+  }
+
+  /// Sets [`stop_reason`](Self::stop_reason).
+  #[must_use]
+  pub fn with_stop_reason(mut self, reason: impl Into<String>) -> Self {
+    self.stop_reason = Some(reason.into());
+    self
+  }
+
+  /// True when the chunk carries nothing: no text, no tool-call delta, no usage, no stop reason,
+  /// not the end.
+  pub fn is_empty(&self) -> bool {
+    self.delta.is_empty()
+      && !self.done
+      && self.tool_calls.is_empty()
+      && self.usage.is_none()
+      && self.stop_reason.is_none()
+  }
+}
+
+/// A piece of one streamed tool call. The vendor streams a call as a first delta with its `id`
+/// and `name`, then fragments of its JSON `arguments` text; deltas of one call share `index`
+/// (OpenAI: the call's index; Anthropic: its content block's index). Concatenating the
+/// fragments gives the arguments text, which [`StreamAccumulator`] parses once the stream ends.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ToolCallDelta {
+  /// Which call this piece belongs to.
+  pub index: u32,
+  /// The vendor's call id (on the call's first delta).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub id: Option<String>,
+  /// The tool name (on the call's first delta).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub name: Option<String>,
+  /// A fragment of the arguments' JSON text (possibly empty).
+  #[serde(default, skip_serializing_if = "String::is_empty")]
+  pub arguments: String,
+}
+
+impl ToolCallDelta {
+  /// The first delta of call `index`: its `id` and tool `name`.
+  pub fn start(index: u32, id: impl Into<String>, name: impl Into<String>) -> Self {
+    Self {
+      index,
+      id: Some(id.into()),
+      name: Some(name.into()),
+      arguments: String::new(),
+    }
+  }
+
+  /// A fragment of call `index`'s arguments text.
+  pub fn arguments(index: u32, fragment: impl Into<String>) -> Self {
+    Self {
+      index,
+      arguments: fragment.into(),
+      ..Self::default()
+    }
+  }
+
+  /// Sets [`arguments`](Self::arguments) (a whole call in one delta: `start(..).with_arguments(..)`).
+  #[must_use]
+  pub fn with_arguments(mut self, fragment: impl Into<String>) -> Self {
+    self.arguments = fragment.into();
+    self
+  }
+}
+
+/// A call being assembled from its deltas.
+#[derive(Debug, Clone, Default)]
+struct PartialCall {
+  id: String,
+  name: String,
+  arguments: String,
+}
+
+/// Folds a stream of [`CompletionChunk`]s into the [`ChatResponse`] a buffered call would have
+/// returned: the text deltas concatenated, the tool calls assembled from their deltas (in index
+/// order), the largest usage seen per field, and the last stop reason.
+///
+/// ```
+/// use id_effect_ai::stream::{CompletionChunk, StreamAccumulator, ToolCallDelta};
+/// use id_effect_ai::Usage;
+///
+/// let mut acc = StreamAccumulator::new();
+/// acc.push(&CompletionChunk::text("Let me check. "));
+/// acc.push(&CompletionChunk::default().with_tool_calls(vec![ToolCallDelta::start(0, "c1", "weather")]));
+/// acc.push(&CompletionChunk::default().with_tool_calls(vec![ToolCallDelta::arguments(0, r#"{"name":"#)]));
+/// acc.push(&CompletionChunk::default().with_tool_calls(vec![ToolCallDelta::arguments(0, r#""Ghent"}"#)]));
+/// acc.push(&CompletionChunk::end().with_usage(Usage::new(9, 4)).with_stop_reason("tool_calls"));
+/// let resp = acc.finish();
+/// assert_eq!(resp.content, "Let me check. ");
+/// assert_eq!(resp.tool_calls[0].arguments, serde_json::json!({"name": "Ghent"}));
+/// assert_eq!(resp.usage, Usage::new(9, 4));
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct StreamAccumulator {
+  text: String,
+  calls: std::collections::BTreeMap<u32, PartialCall>,
+  usage: Usage,
+  stop_reason: Option<String>,
+  done: bool,
+}
+
+impl StreamAccumulator {
+  /// An empty accumulator.
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// Adds `chunk`.
+  pub fn push(&mut self, chunk: &CompletionChunk) {
+    self.text.push_str(&chunk.delta);
+    for d in &chunk.tool_calls {
+      let call = self.calls.entry(d.index).or_default();
+      if let Some(id) = &d.id {
+        call.id.clone_from(id);
+      }
+      if let Some(name) = &d.name {
+        call.name.clone_from(name);
+      }
+      call.arguments.push_str(&d.arguments);
+    }
+    if let Some(u) = chunk.usage {
+      self.usage = Usage::new(
+        self.usage.input_tokens.max(u.input_tokens),
+        self.usage.output_tokens.max(u.output_tokens),
+      );
+    }
+    if let Some(reason) = &chunk.stop_reason {
+      self.stop_reason = Some(reason.clone());
+    }
+    self.done |= chunk.done;
+  }
+
+  /// The text so far.
+  pub fn text(&self) -> &str {
+    &self.text
+  }
+
+  /// Whether a chunk with [`done`](CompletionChunk::done) was pushed.
+  pub fn is_done(&self) -> bool {
+    self.done
+  }
+
+  /// The response. Each call's arguments text is parsed as JSON; empty text is `{}`, and text
+  /// that is not JSON is kept as a JSON string, which no object schema decodes, so the call is
+  /// refused rather than guessed (the rule of the buffered OpenAI adapter).
+  pub fn finish(self) -> ChatResponse {
+    let tool_calls = self
+      .calls
+      .into_values()
+      .map(|c| ToolCall::new(c.id, c.name, arguments_from_text(c.arguments)))
+      .collect();
+    let resp = ChatResponse::text(self.text)
+      .with_usage(self.usage)
+      .with_tool_calls(tool_calls);
+    match self.stop_reason {
+      Some(reason) => resp.with_stop_reason(reason),
+      None => resp,
+    }
+  }
+}
+
+/// A call's arguments text as JSON: empty text is `{}`, text that is not JSON a JSON string.
+pub(crate) fn arguments_from_text(text: String) -> serde_json::Value {
+  if text.trim().is_empty() {
+    return serde_json::json!({});
+  }
+  serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text))
 }
 
 /// Complete with streaming using installed [`LanguageModel`](crate::chat::LanguageModel) capability.
@@ -54,10 +278,7 @@ pub fn mock_chunk_stream(text: &str, chunk_size: usize) -> Stream<CompletionChun
   let chunks = parts
     .into_iter()
     .enumerate()
-    .map(|(i, delta)| CompletionChunk {
-      delta,
-      done: i + 1 == n,
-    })
+    .map(|(i, delta)| CompletionChunk::text(delta).with_done(i + 1 == n))
     .collect();
   Stream::from_vec(chunks)
 }
@@ -226,6 +447,9 @@ mod vendor {
   pub(crate) enum SseStep {
     /// A non-empty text delta.
     Delta(String),
+    /// A chunk with tool-call deltas, usage or a stop reason (never `done`: the end is
+    /// [`SseStep::Done`]).
+    Chunk(CompletionChunk),
     /// The vendor's end-of-stream event: emit the final chunk and stop reading.
     Done,
     /// An event without text (pings, metadata).
@@ -331,7 +555,8 @@ mod vendor {
         return Err(over("stream_events", self.max_events));
       }
       match (self.decode)(msg) {
-        SseStep::Delta(delta) => self.ready.push_back(CompletionChunk { delta, done: false }),
+        SseStep::Delta(delta) => self.ready.push_back(CompletionChunk::text(delta)),
+        SseStep::Chunk(chunk) => self.ready.push_back(chunk),
         SseStep::Done => self.done(),
         SseStep::Skip => {}
         SseStep::Fail(e) => return Err(e),
@@ -340,10 +565,7 @@ mod vendor {
     }
 
     fn done(&mut self) {
-      self.ready.push_back(CompletionChunk {
-        delta: String::new(),
-        done: true,
-      });
+      self.ready.push_back(CompletionChunk::end());
       self.finished = true;
     }
   }
@@ -457,13 +679,62 @@ mod tests {
 
   #[test]
   fn completion_chunk_round_trip_json() {
-    let chunk = CompletionChunk {
-      delta: "tok".into(),
-      done: true,
-    };
+    let chunk = CompletionChunk::text("tok").with_done(true);
     let json = serde_json::to_string(&chunk).unwrap();
+    // A plain text chunk keeps its 0.13.0 wire shape.
+    assert_eq!(json, r#"{"delta":"tok","done":true}"#);
     let back: CompletionChunk = serde_json::from_str(&json).unwrap();
     assert_eq!(back, chunk);
+    let rich = CompletionChunk::default()
+      .with_tool_calls(vec![
+        ToolCallDelta::start(1, "c1", "add").with_arguments("{\"a\""),
+      ])
+      .with_usage(Usage::new(1, 2))
+      .with_stop_reason("tool_calls");
+    let back: CompletionChunk =
+      serde_json::from_str(&serde_json::to_string(&rich).unwrap()).unwrap();
+    assert_eq!(back, rich);
+    assert!(CompletionChunk::default().is_empty());
+    assert!(!rich.is_empty());
+  }
+
+  #[test]
+  fn accumulator_assembles_calls_usage_and_text() {
+    let mut acc = StreamAccumulator::new();
+    acc.push(&CompletionChunk::text("a").with_usage(Usage::new(7, 0)));
+    acc.push(&CompletionChunk::default().with_tool_calls(vec![
+      ToolCallDelta::start(3, "t2", "second"),
+      ToolCallDelta::start(1, "t1", "first"),
+    ]));
+    acc.push(&CompletionChunk::default().with_tool_calls(vec![
+      ToolCallDelta::arguments(1, "{\"x\":"),
+      ToolCallDelta::arguments(3, "{oops"),
+    ]));
+    acc.push(&CompletionChunk::text("b").with_tool_calls(vec![ToolCallDelta::arguments(1, "1}")]));
+    assert_eq!(acc.text(), "ab");
+    assert!(!acc.is_done());
+    acc.push(
+      &CompletionChunk::end()
+        .with_usage(Usage::new(0, 5))
+        .with_stop_reason("tool_use"),
+    );
+    assert!(acc.is_done());
+    let resp = acc.finish();
+    assert_eq!(resp.content, "ab");
+    assert_eq!(resp.usage, Usage::new(7, 5));
+    assert_eq!(resp.stop_reason.as_deref(), Some("tool_use"));
+    assert_eq!(
+      resp.tool_calls,
+      vec![
+        ToolCall::new("t1", "first", serde_json::json!({"x": 1})),
+        ToolCall::new("t2", "second", serde_json::json!("{oops")),
+      ]
+    );
+    let resp = StreamAccumulator::new().finish();
+    assert!(resp.tool_calls.is_empty() && resp.stop_reason.is_none());
+    let mut acc = StreamAccumulator::new();
+    acc.push(&CompletionChunk::default().with_tool_calls(vec![ToolCallDelta::start(0, "c", "n")]));
+    assert_eq!(acc.finish().tool_calls[0].arguments, serde_json::json!({}));
   }
 
   #[test]

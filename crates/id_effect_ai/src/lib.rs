@@ -63,17 +63,17 @@ pub mod structured;
 pub mod tools;
 
 pub use chat::{
-  ChatMessage, ChatRequest, ChatResponse, ChatRole, LanguageModel, LanguageModelService,
-  MockLanguageModel, ToolCall, ToolDefinition, Usage, complete, provide_language_model,
-  provide_mock_language_model,
+  CacheControl, ChatMessage, ChatRequest, ChatResponse, ChatRole, LanguageModel,
+  LanguageModelService, MockLanguageModel, ResponseFormat, Temperature, ToolCall, ToolChoice,
+  ToolDefinition, Usage, complete, provide_language_model, provide_mock_language_model,
 };
 pub use config::{AiConfig, AiLimits, DANGEROUS_LOG_PROMPTS};
 pub use error::AiError;
 pub use http_util::{bearer_header, cursor_basic_auth_header, join_url};
 pub use retry::{default_ai_retry_schedule, retry_transient_ai_http};
 pub use stream::{
-  CompletionChunk, SseField, SseMessage, SseParser, complete_stream, decode_sse_event,
-  mock_chunk_stream,
+  CompletionChunk, SseField, SseMessage, SseParser, StreamAccumulator, ToolCallDelta,
+  complete_stream, decode_sse_event, mock_chunk_stream,
 };
 pub use tracing_util::{AI_SPAN, with_ai_request_span, with_ai_span};
 

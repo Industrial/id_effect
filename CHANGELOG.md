@@ -32,6 +32,10 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
 - `id_effect_fp`: rayon moves behind a new `parallel` feature, which is on by default and enables
   `id_effect/compute`. With `default-features = false` every bulk collection op runs serially,
   with no rayon and no Fabric.
+- **Breaking:** `id_effect_ai::CompletionChunk` is `#[non_exhaustive]` and has new fields
+  (`tool_calls`, `usage`, `stop_reason`), so a struct literal no longer compiles outside the
+  crate (e13). Build chunks with `CompletionChunk::text(..)`, `CompletionChunk::end()` and the
+  `with_*` methods. A plain text chunk serializes as before.
 
 ### Added
 
@@ -70,6 +74,27 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   Required for programs that depend on `id_effect` with `default-features = false`.
 - `scripts/portability-audit.sh` (e0): checks every workspace member on wasm32 with default
   features off and records its blockers.
+- `id_effect_ai` streaming tool loop and request options (e13):
+  - `ChatRequest` gains `temperature` (`with_temperature`, validated to 0–2; the Anthropic
+    adapter refuses values above 1), `tool_choice` (`ToolChoice::{Auto, None, Required, Tool}`)
+    and `response_format` (`ResponseFormat::{JsonObject, JsonSchema}`). The OpenAI adapter sends
+    all three; the Anthropic adapter sends the first two and ignores the format.
+  - `StructuredOptions::with_native_json` puts `T`'s JSON Schema in `response_format`. The
+    schema instruction, decode and repair retry still run, so vendors without a JSON mode work
+    as before.
+  - `CompletionChunk` carries tool-call deltas (`ToolCallDelta`), usage and the stop reason,
+    decoded from both vendors' streams. OpenAI streams now request
+    `stream_options.include_usage`. `StreamAccumulator` folds chunks into a `ChatResponse`.
+  - `ToolLoop::stream` and `ToolLoop::stream_with` yield `AgentEvent::{Token, ToolCall,
+    ToolResult, Done}`. The step, tool-call, duration and tool-output budgets of `run_with`
+    apply unchanged and fail the stream with the same errors.
+  - Anthropic prompt caching: `ChatMessage::with_cache` and `ChatRequest::with_cached_tools`
+    take a `CacheControl` (`Ephemeral`, `EphemeralOneHour`), sent as `cache_control` on the
+    message's last content block or the last tool. A request with more than four breakpoints is
+    refused before sending. No beta header is needed. The OpenAI adapter ignores breakpoints.
+  - `ScriptedModel` streams a scripted reply's tool calls, usage and stop reason, and
+    `ScriptedModel::chunks` scripts exact chunks, so the streaming loop can be tested
+    deterministically.
 
 ## 0.13.0 — 2026-10-25 — Breadth
 

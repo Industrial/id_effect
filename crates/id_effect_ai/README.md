@@ -33,7 +33,15 @@ let resp = complete::<HCons<LanguageModelService, HNil>, _>(ChatRequest::user("g
 ```
 
 Streaming: `complete_stream` returns an `id_effect::Stream<CompletionChunk, AiError>`, decoded
-incrementally from the vendor's server-sent events.
+incrementally from the vendor's server-sent events. A chunk carries a text delta, tool-call
+deltas, usage and the stop reason; `StreamAccumulator` folds the chunks into a `ChatResponse`.
+`agent::ToolLoop::stream` (feature `tools`) runs the bounded tool loop over streamed completions
+and yields `AgentEvent::{Token, ToolCall, ToolResult, Done}`.
+
+Request options: `ChatRequest::with_temperature`, `with_tool_choice`, `with_response_format`
+(OpenAI's JSON mode; other vendors ignore it, and `structured` still decodes and repairs), and
+prompt-cache breakpoints (`ChatMessage::with_cache`, `ChatRequest::with_cached_tools`), which the
+Anthropic adapter sends as `cache_control`.
 
 ## Secure by default (ADR 0013)
 

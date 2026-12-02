@@ -4,11 +4,13 @@
 
 use id_effect::{HCons, HNil, HasSchema, Schema, Unknown};
 use id_effect_ai::structured::{
-  MAX_REPAIR_RETRIES, StructuredError, StructuredOptions, complete_structured,
-  complete_structured_with, decode_reply, schema_instruction,
+  MAX_REPAIR_RETRIES, NATIVE_JSON_FORMAT_NAME, StructuredError, StructuredOptions,
+  complete_structured, complete_structured_with, decode_reply, schema_instruction,
 };
 use id_effect_ai::testing::ScriptedModel;
-use id_effect_ai::{AiError, ChatRequest, ChatResponse, ChatRole, LanguageModelService, Usage};
+use id_effect_ai::{
+  AiError, ChatRequest, ChatResponse, ChatRole, LanguageModelService, ResponseFormat, Usage,
+};
 
 type Env = HCons<LanguageModelService, HNil>;
 
@@ -167,4 +169,55 @@ fn model_failures_pass_through_typed() {
       .total_cents,
     1
   );
+}
+
+#[test]
+fn native_json_mode_is_requested_and_repair_still_runs() {
+  // The vendor-native JSON mode goes on the request; a reply that still misses the schema is
+  // repaired as before (the fallback for vendors that ignore the mode).
+  let model = ScriptedModel::new()
+    .reply(r#"{"number": "INV-1", "total_cents": 0}"#)
+    .reply(r#"{"number": "INV-1", "total_cents": 9}"#);
+  let out = complete_structured_with::<Invoice>(
+    model.service(),
+    ChatRequest::user("m", "Extract the invoice"),
+    StructuredOptions::default().with_native_json(),
+  )
+  .block_on()
+  .into_result()
+  .map_err(|c| c.fail_option())
+  .expect("repaired");
+  assert_eq!((out.value.total_cents, out.attempts), (9, 2));
+  for req in model.requests() {
+    match req.response_format {
+      Some(ResponseFormat::JsonSchema {
+        name,
+        schema,
+        strict,
+      }) => {
+        assert_eq!(name, NATIVE_JSON_FORMAT_NAME);
+        assert!(schema.is_object());
+        assert!(!strict);
+      }
+      other => panic!("no JSON mode on the request: {other:?}"),
+    }
+  }
+
+  // Without the option the request carries no format, and a format the caller set is kept.
+  let model = ScriptedModel::new()
+    .reply(r#"{"number": "a", "total_cents": 1}"#)
+    .reply(r#"{"number": "a", "total_cents": 1}"#);
+  ask(&model).expect("decoded");
+  complete_structured_with::<Invoice>(
+    model.service(),
+    ChatRequest::user("m", "x").with_response_format(ResponseFormat::JsonObject),
+    StructuredOptions::default().with_native_json(),
+  )
+  .block_on()
+  .into_result()
+  .map_err(|c| c.fail_option())
+  .expect("decoded");
+  let reqs = model.requests();
+  assert_eq!(reqs[0].response_format, None);
+  assert_eq!(reqs[1].response_format, Some(ResponseFormat::JsonObject));
 }

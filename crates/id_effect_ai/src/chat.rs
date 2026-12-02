@@ -56,6 +56,10 @@ pub struct ChatMessage {
   /// For a [`ChatRole::Tool`] message: the [`ToolCall::id`] it answers.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub tool_call_id: Option<String>,
+  /// A prompt-cache breakpoint after this message (see [`CacheControl`]). Vendors without
+  /// explicit cache breakpoints ignore it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cache: Option<CacheControl>,
 }
 
 impl ChatMessage {
@@ -67,6 +71,7 @@ impl ChatMessage {
       content: content.into(),
       tool_calls: Vec::new(),
       tool_call_id: None,
+      cache: None,
     }
   }
 
@@ -102,6 +107,123 @@ impl ChatMessage {
       tool_call_id: Some(tool_call_id.into()),
       ..Self::new(ChatRole::Tool, content)
     }
+  }
+
+  /// Sets [`cache`](Self::cache): the prompt up to and including this message is a cache
+  /// breakpoint.
+  #[must_use]
+  pub fn with_cache(mut self, cache: CacheControl) -> Self {
+    self.cache = Some(cache);
+    self
+  }
+}
+
+/// A prompt-cache breakpoint: the vendor may cache the prompt prefix that ends at the marked
+/// message (or, through [`ChatRequest::cache_tools`], at the last tool definition) and bill
+/// later requests with the same prefix at the cache rate.
+///
+/// The Anthropic adapter sends it as `cache_control` (`{"type": "ephemeral"}`, with `"ttl":
+/// "1h"` for [`CacheControl::EphemeralOneHour`]); the Messages API takes at most four
+/// breakpoints per request, so a request with more is refused before it is sent. OpenAI caches
+/// long prompt prefixes on its own and has no breakpoint field, so its adapter ignores this.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum CacheControl {
+  /// The vendor's default lifetime (Anthropic: 5 minutes, refreshed on each hit).
+  #[default]
+  Ephemeral,
+  /// A one-hour lifetime (Anthropic `ttl: "1h"`, billed at a higher write rate). Anthropic wants
+  /// one-hour breakpoints before default-lifetime ones in the prompt.
+  EphemeralOneHour,
+}
+
+/// How the model may use the request's [`tools`](ChatRequest::tools).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum ToolChoice {
+  /// The model decides whether to call a tool (the vendors' default).
+  Auto,
+  /// The model must not call a tool.
+  None,
+  /// The model must call at least one tool (OpenAI `required`, Anthropic `any`).
+  Required,
+  /// The model must call the named tool.
+  Tool(String),
+}
+
+/// A vendor-native JSON output mode. Adapters that have one send it (OpenAI and
+/// OpenAI-compatible servers: `response_format`); the others ignore it, and
+/// `structured::complete_structured` (feature `tools`) still asks for JSON in a system message,
+/// decodes the reply through the type's schema and repairs once, whatever the vendor does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum ResponseFormat {
+  /// Any JSON object (OpenAI `{"type": "json_object"}`; the prompt must mention JSON).
+  JsonObject,
+  /// JSON matching `schema` (OpenAI `{"type": "json_schema", ...}`).
+  JsonSchema {
+    /// Name of the format (`[A-Za-z0-9_-]{1,64}`).
+    name: String,
+    /// The JSON Schema.
+    schema: serde_json::Value,
+    /// Ask the vendor to enforce the schema exactly (OpenAI `strict`; it then accepts only a
+    /// subset of JSON Schema).
+    strict: bool,
+  },
+}
+
+impl ResponseFormat {
+  /// [`ResponseFormat::JsonSchema`] named `name`, not strict.
+  pub fn json_schema(name: impl Into<String>, schema: serde_json::Value) -> Self {
+    Self::JsonSchema {
+      name: name.into(),
+      schema,
+      strict: false,
+    }
+  }
+}
+
+/// Sampling temperature. Build it with [`ChatRequest::with_temperature`];
+/// [`ChatRequest::validate`] accepts finite values from 0 to 2 (the Anthropic adapter refuses
+/// values above 1, its API's range). Compared and hashed by bit pattern, so a [`ChatRequest`]
+/// stays `Eq`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Temperature(f32);
+
+impl Temperature {
+  /// Largest temperature [`ChatRequest::validate`] accepts.
+  pub const MAX: f32 = 2.0;
+
+  /// A temperature of `value` (checked by [`ChatRequest::validate`]).
+  #[inline]
+  pub fn new(value: f32) -> Self {
+    Self(value)
+  }
+
+  /// The value.
+  #[inline]
+  pub fn value(self) -> f32 {
+    self.0
+  }
+
+  /// Finite and within `0.0..=max`.
+  pub(crate) fn within(self, max: f32) -> bool {
+    self.0.is_finite() && (0.0..=max).contains(&self.0)
+  }
+}
+
+impl PartialEq for Temperature {
+  fn eq(&self, other: &Self) -> bool {
+    self.0.to_bits() == other.0.to_bits()
+  }
+}
+
+impl Eq for Temperature {}
+
+impl std::hash::Hash for Temperature {
+  fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+    self.0.to_bits().hash(state);
   }
 }
 
@@ -152,6 +274,21 @@ pub struct ChatRequest {
   /// anything run: the caller decides which calls execute (`tools::ToolSet`, ADR 0015 D9).
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub tools: Vec<ToolDefinition>,
+  /// Sampling temperature (`None`: the vendor's default).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub temperature: Option<Temperature>,
+  /// How the model may use [`tools`](Self::tools) (`None`: the vendor's default, which is
+  /// [`ToolChoice::Auto`] when tools are sent). Sent only with tools.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub tool_choice: Option<ToolChoice>,
+  /// A vendor-native JSON output mode, sent by adapters that have one (see
+  /// [`ResponseFormat`]).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub response_format: Option<ResponseFormat>,
+  /// A prompt-cache breakpoint after the last tool definition (see [`CacheControl`]; ignored
+  /// without tools and by vendors without explicit breakpoints).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub cache_tools: Option<CacheControl>,
 }
 
 impl ChatRequest {
@@ -162,6 +299,10 @@ impl ChatRequest {
       messages,
       max_tokens: None,
       tools: Vec::new(),
+      temperature: None,
+      tool_choice: None,
+      response_format: None,
+      cache_tools: None,
     }
   }
 
@@ -184,9 +325,60 @@ impl ChatRequest {
     self
   }
 
-  /// Validates the request: at least one message, a `max_tokens` (when set) above 0, and a
-  /// [`tool_call_id`](ChatMessage::tool_call_id) on every [`ChatRole::Tool`] message.
+  /// Sets [`temperature`](Self::temperature).
+  #[must_use]
+  pub fn with_temperature(mut self, temperature: f32) -> Self {
+    self.temperature = Some(Temperature::new(temperature));
+    self
+  }
+
+  /// Sets [`tool_choice`](Self::tool_choice).
+  #[must_use]
+  pub fn with_tool_choice(mut self, choice: ToolChoice) -> Self {
+    self.tool_choice = Some(choice);
+    self
+  }
+
+  /// Sets [`response_format`](Self::response_format).
+  #[must_use]
+  pub fn with_response_format(mut self, format: ResponseFormat) -> Self {
+    self.response_format = Some(format);
+    self
+  }
+
+  /// Sets [`cache_tools`](Self::cache_tools).
+  #[must_use]
+  pub fn with_cached_tools(mut self, cache: CacheControl) -> Self {
+    self.cache_tools = Some(cache);
+    self
+  }
+
+  /// Validates the request: at least one message, a `max_tokens` (when set) above 0, a
+  /// [`tool_call_id`](ChatMessage::tool_call_id) on every [`ChatRole::Tool`] message, a
+  /// [`temperature`](Self::temperature) (when set) finite and within `0..=2`, and a
+  /// [`tool_choice`](Self::tool_choice) of [`ToolChoice::Required`] or [`ToolChoice::Tool`] only
+  /// with tools (the named tool among them).
   pub fn validate(&self) -> Result<(), AiError> {
+    if let Some(t) = self.temperature
+      && !t.within(Temperature::MAX)
+    {
+      return Err(AiError::InvalidRequest(
+        "temperature must be a finite value from 0 to 2".into(),
+      ));
+    }
+    match &self.tool_choice {
+      Some(ToolChoice::Required) if self.tools.is_empty() => {
+        return Err(AiError::InvalidRequest(
+          "tool_choice Required needs at least one tool".into(),
+        ));
+      }
+      Some(ToolChoice::Tool(name)) if !self.tools.iter().any(|t| &t.name == name) => {
+        return Err(AiError::InvalidRequest(
+          "tool_choice names a tool the request does not send".into(),
+        ));
+      }
+      _ => {}
+    }
     if self.messages.is_empty() {
       return Err(AiError::EmptyRequest);
     }
@@ -237,6 +429,16 @@ impl Usage {
   #[inline]
   pub fn total(&self) -> u32 {
     self.input_tokens.saturating_add(self.output_tokens)
+  }
+
+  /// Field-wise sum with `other` (saturating), for usage summed over several calls.
+  #[inline]
+  #[must_use]
+  pub fn saturating_add(self, other: Usage) -> Usage {
+    Usage::new(
+      self.input_tokens.saturating_add(other.input_tokens),
+      self.output_tokens.saturating_add(other.output_tokens),
+    )
   }
 }
 
@@ -450,6 +652,85 @@ mod tests {
       ChatRequest::new("m", vec![]).validate(),
       Err(AiError::EmptyRequest)
     );
+  }
+
+  #[test]
+  fn temperature_and_tool_choice_validate() {
+    let def = ToolDefinition::new("lookup", "find", serde_json::json!({"type": "object"}));
+    let req = ChatRequest::user("m", "hi");
+    for t in [0.0, 0.7, 2.0] {
+      assert_eq!(req.clone().with_temperature(t).validate(), Ok(()));
+    }
+    for t in [-0.1, 2.1, f32::NAN, f32::INFINITY] {
+      assert!(matches!(
+        req.clone().with_temperature(t).validate(),
+        Err(AiError::InvalidRequest(_))
+      ));
+    }
+    assert_eq!(
+      req.clone().with_tool_choice(ToolChoice::None).validate(),
+      Ok(())
+    );
+    assert!(
+      req
+        .clone()
+        .with_tool_choice(ToolChoice::Required)
+        .validate()
+        .is_err()
+    );
+    let with_tools = req.clone().with_tools(vec![def]);
+    assert_eq!(
+      with_tools
+        .clone()
+        .with_tool_choice(ToolChoice::Tool("lookup".into()))
+        .validate(),
+      Ok(())
+    );
+    assert!(
+      with_tools
+        .with_tool_choice(ToolChoice::Tool("other".into()))
+        .validate()
+        .is_err()
+    );
+    // A NaN temperature still compares equal to itself, so requests stay `Eq`.
+    let nan = req.with_temperature(f32::NAN);
+    assert_eq!(nan, nan.clone());
+    assert_eq!(Temperature::new(0.5).value(), 0.5);
+  }
+
+  #[test]
+  fn new_request_fields_round_trip_and_stay_off_the_wire_by_default() {
+    let plain = serde_json::to_value(ChatRequest::user("m", "x")).expect("encode");
+    for field in [
+      "temperature",
+      "tool_choice",
+      "response_format",
+      "cache_tools",
+    ] {
+      assert!(plain.get(field).is_none(), "{field} serialized by default");
+    }
+    let req = ChatRequest::new(
+      "m",
+      vec![ChatMessage::user("x").with_cache(CacheControl::EphemeralOneHour)],
+    )
+    .with_tools(vec![ToolDefinition::new(
+      "lookup",
+      "find",
+      serde_json::json!({}),
+    )])
+    .with_temperature(0.5)
+    .with_tool_choice(ToolChoice::Tool("lookup".into()))
+    .with_response_format(ResponseFormat::json_schema(
+      "out",
+      serde_json::json!({"type": "object"}),
+    ))
+    .with_cached_tools(CacheControl::Ephemeral);
+    let wire = serde_json::to_value(&req).expect("encode");
+    assert_eq!(wire["temperature"], serde_json::json!(0.5));
+    assert_eq!(wire["messages"][0]["cache"], "EphemeralOneHour");
+    let back: ChatRequest = serde_json::from_value(wire).expect("decode");
+    assert_eq!(back, req);
+    assert_eq!(CacheControl::default(), CacheControl::Ephemeral);
   }
 
   #[test]
