@@ -449,9 +449,9 @@ checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
@@ -1255,6 +1255,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tokio",
+ "web-time",
 ]
 
 [[package]]
@@ -1280,6 +1281,7 @@ dependencies = [
  "id_effect",
  "id_effect_config",
  "id_effect_platform",
+ "id_effect_platform_core",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -1428,14 +1430,28 @@ name = "id_effect_platform"
 version = "0.13.0"
 dependencies = [
  "bytes",
+ "getrandom 0.3.4",
  "http",
  "id_effect",
+ "id_effect_platform_core",
  "reqwest",
  "serde",
  "serde_json",
  "tokio",
  "tower-layer",
  "tower-service",
+]
+
+[[package]]
+name = "id_effect_platform_core"
+version = "0.13.0"
+dependencies = [
+ "futures",
+ "http",
+ "id_effect",
+ "reqwest",
+ "serde",
+ "url",
 ]
 
 [[package]]
@@ -1465,14 +1481,68 @@ dependencies = [
 name = "id_effect_rpc"
 version = "0.13.0"
 dependencies = [
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "id_effect_rpc_server",
+]
+
+[[package]]
+name = "id_effect_rpc_client"
+version = "0.13.0"
+dependencies = [
+ "futures-util",
+ "http",
+ "id_effect",
+ "id_effect_axum",
+ "id_effect_config",
+ "id_effect_platform_core",
+ "id_effect_rpc_core",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
+name = "id_effect_rpc_core"
+version = "0.13.0"
+dependencies = [
  "axum",
  "base64 0.22.1",
+ "http",
+ "id_effect",
+ "id_effect_rpc_macros",
+ "postcard",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "id_effect_rpc_macros"
+version = "0.13.0"
+dependencies = [
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "id_effect_rpc_server"
+version = "0.13.0"
+dependencies = [
+ "axum",
  "futures-util",
  "http",
  "http-body-util",
  "id_effect",
  "id_effect_axum",
- "id_effect_rpc_macros",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
  "postcard",
  "rand 0.9.5",
  "serde",
@@ -1483,15 +1553,6 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "id_effect_rpc_macros"
-version = "0.13.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]

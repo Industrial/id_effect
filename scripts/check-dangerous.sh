@@ -42,8 +42,8 @@ REQUIRED=(
     "crates/id_effect_axum/src/server/connection.rs:dangerous_unlimited_concurrent_streams"
     "crates/id_effect_platform/src/quic/config.rs:dangerous_no_retry"
     "crates/id_effect_platform/src/quic/config.rs:dangerous_raise_limits"
-    "crates/id_effect_rpc/src/channels/policy.rs:dangerous_allow_all_joins"
-    "crates/id_effect_rpc/src/openapi.rs:public_dangerous"
+    "crates/id_effect_rpc_server/src/channels/policy.rs:dangerous_allow_all_joins"
+    "crates/id_effect_rpc_server/src/openapi.rs:public_dangerous"
     # 0.13 (ADR 0015, the breadth batteries): each is read by a posture probe ("prompts not
     # logged", "mcp guarded", "tenant not from header") or by "no unaccepted opt-out".
     "crates/id_effect_ai/src/config.rs:dangerous_log_prompts"

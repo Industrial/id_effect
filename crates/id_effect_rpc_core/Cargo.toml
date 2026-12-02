@@ -1,0 +1,67 @@
+[package]
+name = "id_effect_rpc_core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The portable contract half of id_effect's typed RPC: wire types, procedure kinds, schemas, codecs, error unions, cursors and contracts (ADR 0014, ADR 0017)"
+repository.workspace = true
+readme = "README.md"
+keywords = ["effect", "rpc", "wasm", "contract", "codec"]
+categories = ["asynchronous", "network-programming", "wasm"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
+
+[features]
+default = []
+# `postcard`: the binary codec negotiated per connection (D13).
+postcard = ["dep:postcard"]
+# `axum`: `RpcError` answers as an axum response (`IntoResponse`). id_effect_rpc_server turns it
+# on; native only (axum is not portable).
+axum = ["dep:axum"]
+
+[dependencies]
+# Base64url (no padding) for cursors and resume session ids (`wire`).
+base64 = "0.22.1"
+http = "1"
+id_effect = { path = "../id_effect", version = "0.13.0", default-features = false, features = [
+  "schema-serde",
+] }
+# `#[rpc::service]` and `#[derive(RpcErrorUnion)]` (re-exported as `service` / `RpcErrorUnion`).
+id_effect_rpc_macros = { path = "../id_effect_rpc_macros", version = "0.13.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+tracing = "0.1"
+# Correlation ids (`correlation::ensure_correlation_id`).
+uuid = { version = "1", features = ["v4"] }
+axum = { version = "0.8.9", optional = true, default-features = false, features = ["json"] }
+postcard = { version = "=1.1.3", optional = true, default-features = false, features = [
+  "use-std",
+] }
+
+# 128-bit resume session ids (`wire::SessionId`) from the OS on native.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+rand = "0.9"
+
+# wasm32 has no OS randomness: v4 ids (correlation ids, session ids) draw from
+# `crypto.getRandomValues` (ADR 0017 §4).
+[target.'cfg(target_family = "wasm")'.dependencies]
+uuid = { version = "1", features = ["v4", "js"] }
+
+[dev-dependencies]
+# Default features on native: the lazy tokio runtime.
+id_effect = { path = "../id_effect", features = ["schema-serde"] }
+axum = { version = "0.8.9", features = ["json"] }
+http-body-util = "0.1"
+rstest = "0.26"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[package.metadata.id_effect]
+# ADR 0010 crate tier — checked by scripts/tier-conformance.sh. The tier of id_effect_rpc, which
+# re-exports it; the Relay reference app reaches it through the facade (check P).
+tier = "platform"
+# ADR 0017 §5.
+platform = "portable"

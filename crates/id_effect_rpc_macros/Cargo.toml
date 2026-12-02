@@ -17,6 +17,9 @@ name = "id_effect_rpc_macros"
 proc-macro = true
 
 [dependencies]
+# Which RPC crates the calling crate depends on (the facade, or core / client / server), read
+# from its `Cargo.toml`, so the expansion names them (ADR 0017 §6).
+proc-macro-crate = "3"
 proc-macro2 = "1.0"
 quote = "1.0"
 syn = { version = "2.0", features = ["full"] }

@@ -53,9 +53,42 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   (`AiConfig::http`, `with_http`, `http_client` and the vendors' `from_config`) is behind a new
   `native` feature, on by default; `mcp` turns it on. A 0.13.0 dependency with
   `default-features = false` adds `features = ["native"]` to keep those items.
+- `id_effect_rpc` is a facade over three crates (e6, ADR 0017 §6), and re-exports them at every
+  0.13.0 path: the contract (`id_effect_rpc_core`), the client (`id_effect_rpc_client`) and the
+  server (`id_effect_rpc_server`). Its features keep their names: `client` turns on the client's
+  `native` feature, and the new default `server` brings the server crate; `ws`, `sse`, `events`,
+  `mesh`, `channels`, `http3`, `webtransport` and `test-util` imply `server`, and `postcard` maps
+  onto all three. **Breaking for `default-features = false`:** the server paths (`RpcGroup`,
+  `RpcServer`, `registry`, `server`, `handler`, `transport`, `batch`, `resume`, …) need
+  `features = ["server"]`; `id_effect_kit`'s `rpc` feature and the fuzz crate turn it on.
+- `#[rpc::service]` and `#[derive(RpcErrorUnion)]` read the calling crate's `Cargo.toml`
+  (`proc-macro-crate`). With the facade as a dependency the expansion is that of 0.13.0, except
+  that `<Trait>Service::contract()` is built from the contract types instead of a throwaway
+  `RpcGroup` (same document). Otherwise the contract half names `id_effect_rpc_core`, and the
+  client half (`<Trait>Client<T>`) and the server half (`register`, `group`, `server`, `mount`)
+  are emitted only when `id_effect_rpc_client` and `id_effect_rpc_server` are dependencies. A
+  guarded procedure needs the server: a guard is a `RouteGuard`.
+- `id_effect_rpc::client::ws::WsClientConfig::postcard` and `WsClient::over_postcard` take any
+  `impl CodecSchemas` (new in `codec`), which `RpcGroup` implements, so passing the group still
+  compiles. Without the client's `native` feature (the browser build), `RpcClientError::Refused`
+  and `TransportError::Refused` carry a portable copy of `Problem` with the same members and JSON.
 
 ### Added
 
+- `id_effect_rpc_core` (portable, e6): the contract half of RPC (wire types, procedure kinds and
+  contracts, `WireSchema`, the JSON and postcard codecs, error unions, cursors, the frame codec,
+  the contract half of `service`). It compiles on `wasm32-unknown-unknown` with default features
+  off; its `axum` feature adds `RpcError`'s `IntoResponse`. On wasm32, correlation and resume
+  session ids draw from `crypto.getRandomValues` (uuid `js`).
+- `id_effect_rpc_client` (portable, e6): `RpcClient`, the HTTP and batch client over the
+  `HttpClientService` port, the SSE client (feature `sse`), the `RpcTransport` trait,
+  `HttpTransport`, `RpcCallError` and the `call_*` functions generated clients call. Feature
+  `transport-native` adds the tokio-tungstenite WebSocket client (`client::ws`); `native` keeps
+  `id_effect_axum`'s `Problem` and executor. With default features off it compiles on wasm32
+  (tokio's `sync` channels only, no runtime).
+- `id_effect_rpc_server` (native, e6): the registry, handlers, `RpcServer`, `LocalTransport`,
+  the WebSocket, SSE, WebTransport and mesh transports, channels, subscriptions, batches,
+  cancellation, idempotency, resume, OpenAPI and AsyncAPI.
 - `Runtime::install`, `Runtime::try_global`, and the errors `AlreadyInstalled`,
   `NoRuntimeInstalled` and `BlockOnUnsupported` (e2). Without the `tokio` feature, a blocking edge
   that needs a fiber and finds no runtime returns a `NoRuntimeInstalled` defect. On wasm32 it
@@ -176,6 +209,15 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   (`git checkout 95c62a25 -- examples/recipes/leptos-ssr crates/id_effect/book/src/part6/ch29-11-leptos-recipe.md`,
   plus its `recipe-leptos` job from that commit's `.github/workflows/ci.yml`). Its `Cargo.lock`
   predates #235's `cookie` bump, so refresh it with `cargo check` (without `--locked`) first.
+
+### Security
+
+- The RPC JSON codec (`CodecId::Json`) refuses any object key in serde_json's reserved
+  `$serde_json::private::` namespace, at any depth, spelled literally or with `\u` escapes, as a
+  `Decode` error. With serde_json's `raw_value` feature in the build, such a key re-encoded as
+  invalid JSON, so a peer could make our own re-encoding of its call or result unparseable (fuzz
+  target `rpc_wire_request`). Only input that can spell the key pays a second parse. The frame
+  decoder's `StrictValue` refuses the whole namespace too (it refused `RawValue` only).
 
 ## 0.13.0 — 2026-10-25 — Breadth
 

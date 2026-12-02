@@ -202,12 +202,12 @@ const OPT_OUTS: &[(&str, &str, &str)] = &[
     "id_effect_platform::QuicEndpointConfig::dangerous_raise_limits",
   ),
   (
-    "id_effect_rpc/src/channels/policy.rs",
+    "id_effect_rpc_server/src/channels/policy.rs",
     "dangerous_allow_all_joins",
     "id_effect_rpc::channels::dangerous_allow_all_joins",
   ),
   (
-    "id_effect_rpc/src/openapi.rs",
+    "id_effect_rpc_server/src/openapi.rs",
     "public_dangerous",
     "id_effect_rpc::openapi::ContractDocs::public_dangerous",
   ),
@@ -216,7 +216,9 @@ const OPT_OUTS: &[(&str, &str, &str)] = &[
 /// The 0.12 sources scanned for opt-outs missing from [`OPT_OUTS`] (directories recursively).
 /// `connection.rs` also holds 0.11 opt-outs, so its two 0.12 ones are listed but not scanned.
 const SCANNED: &[&str] = &[
-  "id_effect_rpc/src",
+  "id_effect_rpc_core/src",
+  "id_effect_rpc_client/src",
+  "id_effect_rpc_server/src",
   "id_effect_platform/src/quic",
   "id_effect_platform/src/tls",
   "id_effect_axum/src/realtime",

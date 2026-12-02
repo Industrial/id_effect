@@ -24,9 +24,87 @@ pub(crate) fn error(span: Span, message: impl AsRef<str>, help: impl AsRef<str>)
   )
 }
 
-/// `::id_effect_rpc::service`, the runtime support module.
+/// Where the generated code finds the RPC crates, read from the calling crate's `Cargo.toml`
+/// (renamed dependencies included).
+///
+/// - With the `id_effect_rpc` facade as a dependency, every half names the facade (the 0.13.0
+///   expansion), and the server half goes through `id_effect_rpc::__rpc_server_half!`, which
+///   drops it when the facade is built without `server`.
+/// - Otherwise the contract half names `id_effect_rpc_core` (or a crate that re-exports it at the
+///   same paths: `id_effect_rpc_client`, `id_effect_rpc_server`), the client half
+///   `id_effect_rpc_client` (or the server, which re-exports it), and the server half
+///   `id_effect_rpc_server`; a half whose crate is not a dependency is not emitted.
+/// - With none of them found (no `Cargo.toml` to read), the facade.
+pub(crate) struct Paths {
+  /// The crate of the contract half: `contract`, `wire`, `kinds`, `service::{types, __private}`.
+  pub(crate) contract: TokenStream,
+  /// The crate of the client half (`RpcTransport`, `call_*`), when it is emitted.
+  pub(crate) client: Option<TokenStream>,
+  /// The crate of the server half (`RpcGroup`, `RpcServer`, `Router`), when it is emitted.
+  pub(crate) server: Option<TokenStream>,
+  /// The macro the server half is wrapped in (the facade's `__rpc_server_half`).
+  pub(crate) server_gate: Option<TokenStream>,
+}
+
+const FACADE: &str = "id_effect_rpc";
+const CORE: &str = "id_effect_rpc_core";
+const CLIENT: &str = "id_effect_rpc_client";
+const SERVER: &str = "id_effect_rpc_server";
+
+/// `::<name>` as the calling crate names the dependency `package` (`None`: not a dependency).
+/// The package itself (its examples and doctests) names itself by its crate name too.
+fn dependency(package: &str) -> Option<TokenStream> {
+  use proc_macro_crate::{FoundCrate, crate_name};
+  let name = match crate_name(package).ok()? {
+    FoundCrate::Itself => package.to_owned(),
+    FoundCrate::Name(name) => name,
+  };
+  let ident = syn::Ident::new(&name, Span::call_site());
+  Some(quote!(::#ident))
+}
+
+impl Paths {
+  /// Every half through `facade` (the 0.13.0 expansion).
+  pub(crate) fn facade(facade: TokenStream) -> Self {
+    Self {
+      contract: facade.clone(),
+      client: Some(facade.clone()),
+      server: Some(facade.clone()),
+      server_gate: Some(quote!(#facade::__rpc_server_half)),
+    }
+  }
+
+  /// The paths of the crate being compiled.
+  pub(crate) fn find() -> Self {
+    if let Some(facade) = dependency(FACADE) {
+      return Self::facade(facade);
+    }
+    let (core, client, server) = (dependency(CORE), dependency(CLIENT), dependency(SERVER));
+    match core
+      .clone()
+      .or_else(|| client.clone())
+      .or_else(|| server.clone())
+    {
+      Some(contract) => Self {
+        contract,
+        client: client.or_else(|| server.clone()),
+        server,
+        server_gate: None,
+      },
+      None => Self::facade(quote!(::id_effect_rpc)),
+    }
+  }
+
+  /// `<contract>::service`, the contract half's support module.
+  pub(crate) fn rt(&self) -> TokenStream {
+    let contract = &self.contract;
+    quote!(#contract::service)
+  }
+}
+
+/// `<contract crate>::service`, the runtime support module of the contract half.
 pub(crate) fn rt() -> TokenStream {
-  quote!(::id_effect_rpc::service)
+  Paths::find().rt()
 }
 
 /// The last path segment of `ty` and its type arguments (`Option<T>` → `("Option", [T])`).
@@ -186,6 +264,30 @@ mod tests {
       error(Span::call_site(), "m", "h")
         .to_string()
         .contains("\n  help: h")
+    );
+  }
+
+  #[test]
+  fn the_facade_names_every_half_and_gates_the_server() {
+    let paths = Paths::facade(quote!(::rpc));
+    assert_eq!(paths.rt().to_string(), ":: rpc :: service");
+    assert_eq!(paths.client.unwrap().to_string(), ":: rpc");
+    assert_eq!(paths.server.unwrap().to_string(), ":: rpc");
+    assert_eq!(
+      paths.server_gate.unwrap().to_string(),
+      ":: rpc :: __rpc_server_half"
+    );
+    // The macros crate's own dev-dependencies include the facade.
+    assert_eq!(Paths::find().contract.to_string(), ":: id_effect_rpc");
+  }
+
+  #[test]
+  fn a_crate_that_is_not_a_dependency_is_not_found() {
+    assert!(dependency("id_effect_rpc_no_such_crate").is_none());
+    // The macros crate itself (`Itself`) is named by its crate name.
+    assert_eq!(
+      dependency("id_effect_rpc_macros").unwrap().to_string(),
+      ":: id_effect_rpc_macros"
     );
   }
 }

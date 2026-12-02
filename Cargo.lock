@@ -3247,7 +3247,6 @@ name = "id_effect_rpc"
 version = "0.13.0"
 dependencies = [
  "axum",
- "base64 0.22.1",
  "bytes",
  "criterion",
  "futures-util",
@@ -3267,7 +3266,9 @@ dependencies = [
  "id_effect_opentelemetry",
  "id_effect_platform",
  "id_effect_process",
- "id_effect_rpc_macros",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "id_effect_rpc_server",
  "id_effect_test",
  "id_effect_tokio",
  "jsonschema",
@@ -3277,13 +3278,9 @@ dependencies = [
  "rand 0.9.5",
  "rstest",
  "rustls",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
- "serde_yaml",
- "sha2 0.10.9",
  "socket2",
- "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
@@ -3295,16 +3292,90 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_rpc_client"
+version = "0.13.0"
+dependencies = [
+ "futures-util",
+ "http",
+ "id_effect",
+ "id_effect_axum",
+ "id_effect_config",
+ "id_effect_platform_core",
+ "id_effect_rpc_core",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tungstenite",
+]
+
+[[package]]
+name = "id_effect_rpc_core"
+version = "0.13.0"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "id_effect",
+ "id_effect_rpc_macros",
+ "postcard",
+ "rand 0.9.5",
+ "rstest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "id_effect_rpc_macros"
 version = "0.13.0"
 dependencies = [
  "id_effect",
  "id_effect_axum",
  "id_effect_rpc",
+ "proc-macro-crate",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
  "tokio",
+]
+
+[[package]]
+name = "id_effect_rpc_server"
+version = "0.13.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "id_effect",
+ "id_effect_authz",
+ "id_effect_axum",
+ "id_effect_events",
+ "id_effect_node",
+ "id_effect_process",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "postcard",
+ "proptest",
+ "rand 0.9.5",
+ "rstest",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

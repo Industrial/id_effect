@@ -7,7 +7,7 @@ use quote::quote;
 use syn::spanned::Spanned;
 use syn::{Attribute, Data, DeriveInput, Fields, Ident, LitInt, LitStr, Type};
 
-use crate::support::{RESERVED_TAGS, error, is_option, rt, wire_schema};
+use crate::support::{RESERVED_TAGS, error, is_option, wire_schema};
 
 /// `#[rpc(...)]` on the enum or a variant.
 #[derive(Default)]
@@ -168,7 +168,8 @@ pub(crate) fn expand(item: TokenStream) -> syn::Result<TokenStream> {
     .map(|v| variant(v, &mut seen))
     .collect::<syn::Result<Vec<_>>>()?;
 
-  let rt = rt();
+  let paths = crate::support::Paths::find();
+  let (rt, krate) = (paths.rt(), paths.contract);
   let p = quote!(#rt::__private);
 
   let status_arms = variants.iter().map(|v| {
@@ -250,13 +251,13 @@ pub(crate) fn expand(item: TokenStream) -> syn::Result<TokenStream> {
   };
 
   Ok(quote! {
-    impl ::id_effect_rpc::RpcErrorStatus for #name {
+    impl #krate::RpcErrorStatus for #name {
       fn status(&self) -> #p::StatusCode {
         #status_body
       }
     }
 
-    impl ::id_effect_rpc::RpcErrorUnion for #name {
+    impl #krate::RpcErrorUnion for #name {
       fn to_wire(&self) -> #p::Value {
         #wire_body
       }

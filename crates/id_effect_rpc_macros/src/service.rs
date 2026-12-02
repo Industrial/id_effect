@@ -14,7 +14,7 @@ use syn::{
   ReturnType, Token, TraitItem, TraitItemFn, Type,
 };
 
-use crate::support::{docs, error, is_valid_name, rt, segment, wire_schema};
+use crate::support::{Paths, docs, error, is_valid_name, segment, wire_schema};
 
 /// The six procedure kinds, by attribute name.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -54,7 +54,7 @@ impl Kind {
     Ident::new(self.attr(), Span::call_site())
   }
 
-  fn contract_kind(self) -> TokenStream {
+  fn contract_kind(self, c: &TokenStream) -> TokenStream {
     let variant = match self {
       Self::Query => quote!(Query),
       Self::Mutation => quote!(Mutation),
@@ -63,7 +63,7 @@ impl Kind {
       Self::Bidi => quote!(Bidi),
       Self::Subscription => quote!(Subscription),
     };
-    quote!(::id_effect_rpc::contract::ProcedureKind::#variant)
+    quote!(#c::contract::ProcedureKind::#variant)
   }
 }
 
@@ -534,73 +534,51 @@ fn parse_trait(item: TokenStream) -> syn::Result<(ItemTrait, Vec<Procedure>)> {
   Ok((service, procedures))
 }
 
-/// The handler closure of `p`: calls `handler.<method>` (`real`) or dies (the contract's
-/// registration, which is never called).
-fn handler_closure(p: &Procedure, real: bool) -> TokenStream {
-  let p_ = quote!(::id_effect_rpc::service::__private);
+/// The handler closure of `p`: calls `handler.<method>`. `s` is the server crate.
+fn handler_closure(p: &Procedure, c: &TokenStream, s: &TokenStream) -> TokenStream {
+  let p_ = quote!(#s::service::__private);
   let ret = &p.ret;
   let method = &p.method;
   let env = quote!(_env: &mut #p_::DynEnv);
-  let cursor_ty = quote!(::core::option::Option<::id_effect_rpc::wire::Cursor>);
-  let takes_input = real && p.input.is_some();
+  let cursor_ty = quote!(::core::option::Option<#c::wire::Cursor>);
+  let takes_input = p.input.is_some();
   let input = if takes_input {
     quote!(input)
   } else {
     quote!(_)
   };
   let args = if takes_input { quote!(input) } else { quote!() };
-  let call = |args: TokenStream| {
-    if real {
-      quote!(handler.#method(#args))
-    } else {
-      quote!(#p_::die("contract registration: never called"))
-    }
-  };
   let ty = &p.in_item;
   let closure = match p.kind {
-    Kind::Bidi => {
-      let call = call(quote!());
-      quote!(move |#env| -> #ret { #call })
-    }
+    Kind::Bidi => quote!(move |#env| -> #ret { handler.#method() }),
     Kind::ClientStream => {
       let ty = p.input.as_ref().unwrap_or(&p.in_item);
-      let call = call(args);
-      quote!(move |#input: #ty, #env| -> #ret { #call })
+      quote!(move |#input: #ty, #env| -> #ret { handler.#method(#args) })
     }
     Kind::Subscription => {
       let with_cursor = takes_input && p.cursor;
-      let after = if with_cursor {
-        quote!(after)
+      let (after, args) = if with_cursor {
+        (quote!(after), quote!(input, after))
       } else {
-        quote!(_)
+        (quote!(_), args)
       };
-      let call = call(if with_cursor {
-        quote!(input, after)
-      } else {
-        args
-      });
-      quote!(move |#input: #ty, #after: #cursor_ty, #env| -> #ret { #call })
+      quote!(move |#input: #ty, #after: #cursor_ty, #env| -> #ret { handler.#method(#args) })
     }
     Kind::Query | Kind::Mutation | Kind::ServerStream => {
-      let call = call(args);
-      quote!(move |#input: #ty, #env| -> #ret { #call })
+      quote!(move |#input: #ty, #env| -> #ret { handler.#method(#args) })
     }
   };
-  if real {
-    quote!({
-      let handler = ::std::sync::Arc::clone(&handler);
-      #closure
-    })
-  } else {
-    closure
-  }
+  quote!({
+    let handler = ::std::sync::Arc::clone(&handler);
+    #closure
+  })
 }
 
 /// `schema.with_serde()` when its type implements serde `Serialize` + `Deserialize` (so the
 /// procedure is served over postcard), `schema` otherwise: autoref specialization, decided by the
 /// compiler for the concrete type.
-fn serde_bridge(schema: TokenStream) -> TokenStream {
-  let p_ = quote!(::id_effect_rpc::service::__private);
+fn serde_bridge(schema: TokenStream, s: &TokenStream) -> TokenStream {
+  let p_ = quote!(#s::service::__private);
   quote!({
     #[allow(unused_imports)]
     use #p_::{WithSerde as _, WithoutSerde as _};
@@ -608,11 +586,11 @@ fn serde_bridge(schema: TokenStream) -> TokenStream {
   })
 }
 
-/// `group.<kind>(Procedure::<kind>(tag)…, in, out, handler);`
-fn registration(service: &str, p: &Procedure, real: bool) -> TokenStream {
+/// `group.<kind>(Procedure::<kind>(tag)…, in, out, handler);` (the server half).
+fn registration(service: &str, p: &Procedure, c: &TokenStream, s: &TokenStream) -> TokenStream {
   let tag = format!("{service}.{}", p.name);
   let ctor = p.kind.ident();
-  let mut procedure = quote!(::id_effect_rpc::Procedure::#ctor(#tag).version(Self::VERSION));
+  let mut procedure = quote!(#s::Procedure::#ctor(#tag).version(Self::VERSION));
   if let Some(doc) = &p.docs {
     procedure = quote!(#procedure.describe(#doc));
   }
@@ -626,18 +604,73 @@ fn registration(service: &str, p: &Procedure, real: bool) -> TokenStream {
     Access::Public => quote!(#procedure.public()),
     Access::Guards(guards) => quote!(#procedure #(.guard(#guards))*),
   };
-  let (mut input, mut output) = (wire_schema(&p.in_item), wire_schema(&p.out_item));
-  if real {
-    input = serde_bridge(input);
-    output = serde_bridge(output);
-  }
-  let handler = handler_closure(p, real);
+  let input = serde_bridge(wire_schema(&p.in_item), s);
+  let output = serde_bridge(wire_schema(&p.out_item), s);
+  let handler = handler_closure(p, c, s);
   quote!(group.#ctor(#procedure, #input, #output, #handler);)
 }
 
-/// The client method of `p`.
-fn client_method(service: &str, p: &Procedure) -> TokenStream {
-  let rt = rt();
+/// The contract entry of `p` (the contract half): what a registration of it records, built from
+/// `id_effect_rpc_core` alone. A guard's policy name is the server's (`RouteGuard::policy`), so a
+/// guarded procedure needs the server crate.
+fn procedure_contract(p: &Procedure, paths: &Paths) -> syn::Result<TokenStream> {
+  let c = &paths.contract;
+  let p_ = quote!(#c::service::__private);
+  let name = &p.name;
+  let kind = p.kind.contract_kind(c);
+  let access = match &p.access {
+    Access::Public => quote!(#c::contract::ProcedureAccess::Public {}),
+    Access::Guards(guards) => {
+      let Some(s) = &paths.server else {
+        return Err(error(
+          guards[0].span(),
+          format!(
+            "`{}` is guarded, and a guard is a server type (`RouteGuard`), but neither `id_effect_rpc` nor `id_effect_rpc_server` is a dependency",
+            p.name
+          ),
+          "depend on `id_effect_rpc` (or `id_effect_rpc_server`) where the service is declared, or make the procedure `#[public]`",
+        ));
+      };
+      quote!(#c::contract::ProcedureAccess::Guarded {
+        policies: ::std::vec![#(#s::service::__private::guard_policy(&(#guards))),*],
+      })
+    }
+  };
+  let (input, output) = (wire_schema(&p.in_item), wire_schema(&p.out_item));
+  let err = &p.error;
+  let description = match &p.docs {
+    Some(doc) => quote!(::core::option::Option::Some(#doc)),
+    None => quote!(::core::option::Option::None),
+  };
+  let declared = p.max_items.is_some() || p.max_bytes.is_some();
+  let limit = |lit: &Option<LitInt>, default: TokenStream| {
+    if p.kind == Kind::ClientStream || declared {
+      match lit {
+        Some(n) => quote!(::core::option::Option::Some(#n)),
+        None => quote!(::core::option::Option::Some(#c::registry::#default)),
+      }
+    } else {
+      quote!(::core::option::Option::None)
+    }
+  };
+  let max_items = limit(&p.max_items, quote!(DEFAULT_MAX_STREAM_ITEMS));
+  let max_bytes = limit(&p.max_bytes, quote!(DEFAULT_MAX_STREAM_BYTES));
+  Ok(quote!(#p_::procedure_contract(
+    #name,
+    #kind,
+    #access,
+    (#input).json_schema(),
+    (#output).json_schema(),
+    <#err as #c::RpcErrorUnion>::union_schema(),
+    #description,
+    #max_items,
+    #max_bytes,
+  )))
+}
+
+/// The client method of `p` (the client half). `k` is the client crate.
+fn client_method(service: &str, p: &Procedure, c: &TokenStream, k: &TokenStream) -> TokenStream {
+  let rt = quote!(#k::service);
   let tag = format!("{service}.{}", p.name);
   let method = &p.method;
   let err = &p.error;
@@ -661,7 +694,7 @@ fn client_method(service: &str, p: &Procedure) -> TokenStream {
   };
   let body = match p.kind {
     Kind::Query | Kind::Mutation => {
-      let kind = p.kind.contract_kind();
+      let kind = p.kind.contract_kind(c);
       quote! {
         pub fn #method<#r>(&self, #param) -> #effect<#out_item, #call_err, R> {
           #rt::call_unary(&self.transport, #kind, #tag, Self::VERSION, #arg, #input, #output)
@@ -684,12 +717,12 @@ fn client_method(service: &str, p: &Procedure) -> TokenStream {
       }
     },
     Kind::Subscription => {
-      let item = quote!(::id_effect_rpc::kinds::SubscriptionItem<#out_item>);
+      let item = quote!(#c::kinds::SubscriptionItem<#out_item>);
       quote! {
         pub fn #method<#r>(
           &self,
           #param
-          after: ::core::option::Option<::id_effect_rpc::wire::Cursor>,
+          after: ::core::option::Option<#c::wire::Cursor>,
         ) -> #effect<#stream<#item, #call_err, R>, #call_err, R> {
           #rt::call_subscribe(&self.transport, #tag, Self::VERSION, #arg, after, #input, #output)
         }
@@ -703,12 +736,16 @@ fn client_method(service: &str, p: &Procedure) -> TokenStream {
   }
 }
 
-/// Parses `#[service(version = N)]` on a trait and emits the handler trait, `<Trait>Service`
-/// and `<Trait>Client<T>`.
+/// Parses `#[service(version = N)]` on a trait and emits the handler trait and `<Trait>Service`
+/// with its contract (the contract half, `id_effect_rpc_core`), its registration, `server` and
+/// `mount` (the server half, `id_effect_rpc_server`) and `<Trait>Client<T>` (the client half,
+/// `id_effect_rpc_client`); see [`Paths`] for which halves a crate gets.
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenStream> {
   let args = parse_args(attr)?;
   let (service, procedures) = parse_trait(item)?;
-  let rt = rt();
+  let paths = Paths::find();
+  let c = &paths.contract;
+  let rt = paths.rt();
   let p_ = quote!(#rt::__private);
   let ident = &service.ident;
   let vis = &service.vis;
@@ -735,10 +772,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
       #assert
     }
   });
-  let real = procedures.iter().map(|p| registration(&name, p, true));
-  let contract_only = procedures.iter().map(|p| registration(&name, p, false));
-  let methods = procedures.iter().map(|p| client_method(&name, p));
-  let mutable = (!procedures.is_empty()).then(|| quote!(mut));
+  let contracts = procedures
+    .iter()
+    .map(|p| procedure_contract(p, &paths))
+    .collect::<syn::Result<Vec<_>>>()?;
 
   let service_doc =
     format!("The `{name}` rpc service, version {version} (`#[rpc::service]` on [`{ident}`]).");
@@ -746,7 +783,106 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
     "The Rust client of the `{name}` rpc service, version {version}, over the transport `T`."
   );
 
+  // The server half: registration of an implementation, `server`, `mount`.
+  let server_half = paths.server.as_ref().map(|s| {
+    let sp = quote!(#s::service::__private);
+    let real = procedures.iter().map(|p| registration(&name, p, c, s));
+    let half = quote! {
+      impl #service_ty {
+        /// Register every procedure of `handler` in `group`.
+        ///
+        /// # Panics
+        ///
+        /// When this service version is already registered in `group`.
+        pub fn register<S>(group: &mut #s::RpcGroup, handler: S)
+        where
+          S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
+        {
+          let handler = ::std::sync::Arc::new(handler);
+          #(#real)*
+          let _ = (group, handler);
+        }
+
+        /// A group serving `handler`.
+        pub fn group<S>(handler: S) -> #s::RpcGroup
+        where
+          S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
+        {
+          let mut group = #s::RpcGroup::new();
+          Self::register(&mut group, handler);
+          group
+        }
+
+        /// An `RpcServer` serving `handler` under `/rpc`.
+        pub fn server<S>(handler: S) -> #s::RpcServer
+        where
+          S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
+        {
+          #s::RpcServer::new(Self::group(handler))
+        }
+
+        /// Mount `handler`'s `/rpc` routes on `router` (declared public routes; each procedure's
+        /// own access decision is enforced per call).
+        pub fn mount<S>(
+          router: #sp::Router<#sp::DynEnv>,
+          handler: S,
+        ) -> #sp::Router<#sp::DynEnv>
+        where
+          S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
+        {
+          Self::server(handler).mount(router)
+        }
+      }
+    };
+    match &paths.server_gate {
+      Some(gate) => quote!(#gate! { #half }),
+      None => half,
+    }
+  });
+
+  // The client half: `<Trait>Client<T>` over any `RpcTransport`.
+  let client_half = paths.client.as_ref().map(|k| {
+    let krt = quote!(#k::service);
+    let methods = procedures.iter().map(|p| client_method(&name, p, c, k));
+    quote! {
+      impl #service_ty {
+        /// A client calling this service through `transport`.
+        pub fn client<T: #krt::RpcTransport>(transport: T) -> #client_ty<T> {
+          #client_ty::new(transport)
+        }
+      }
+
+      #[doc = #client_doc]
+      #[derive(::core::clone::Clone, ::core::fmt::Debug)]
+      #vis struct #client_ty<T> {
+        transport: T,
+      }
+
+      impl<T: #krt::RpcTransport> #client_ty<T> {
+        /// The service version this client calls.
+        pub const VERSION: u32 = #version;
+
+        /// A client over `transport`.
+        pub fn new(transport: T) -> Self {
+          Self { transport }
+        }
+
+        /// The transport.
+        pub fn transport(&self) -> &T {
+          &self.transport
+        }
+
+        #(#methods)*
+      }
+    }
+  });
+
+  // Without the server half nothing here names the handler trait: it is implemented where the
+  // service is served, in another crate.
+  let unused = paths.server.is_none().then(|| quote!(#[allow(dead_code)]));
+
   Ok(quote! {
+    #unused
     #service
 
     // Every procedure type crosses the wire and every error type is a union; checked here
@@ -769,59 +905,10 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
       pub const VERSION: u32 = #version;
 
       /// This version's contract.
-      pub fn contract() -> ::id_effect_rpc::ServiceContract {
-        let #mutable group = ::id_effect_rpc::RpcGroup::new();
-        #(#contract_only)*
-        group.service_contract(Self::NAME, Self::VERSION) #description
-      }
-
-      /// Register every procedure of `handler` in `group`.
-      ///
-      /// # Panics
-      ///
-      /// When this service version is already registered in `group`.
-      pub fn register<S>(group: &mut ::id_effect_rpc::RpcGroup, handler: S)
-      where
-        S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
-      {
-        let handler = ::std::sync::Arc::new(handler);
-        #(#real)*
-        let _ = (group, handler);
-      }
-
-      /// A group serving `handler`.
-      pub fn group<S>(handler: S) -> ::id_effect_rpc::RpcGroup
-      where
-        S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
-      {
-        let mut group = ::id_effect_rpc::RpcGroup::new();
-        Self::register(&mut group, handler);
-        group
-      }
-
-      /// An `RpcServer` serving `handler` under `/rpc`.
-      pub fn server<S>(handler: S) -> ::id_effect_rpc::RpcServer
-      where
-        S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
-      {
-        ::id_effect_rpc::RpcServer::new(Self::group(handler))
-      }
-
-      /// Mount `handler`'s `/rpc` routes on `router` (declared public routes; each procedure's
-      /// own access decision is enforced per call).
-      pub fn mount<S>(
-        router: #p_::Router<#p_::DynEnv>,
-        handler: S,
-      ) -> #p_::Router<#p_::DynEnv>
-      where
-        S: #ident + ::core::marker::Send + ::core::marker::Sync + 'static,
-      {
-        Self::server(handler).mount(router)
-      }
-
-      /// A client calling this service through `transport`.
-      pub fn client<T: #rt::RpcTransport>(transport: T) -> #client_ty<T> {
-        #client_ty::new(transport)
+      pub fn contract() -> #c::ServiceContract {
+        #c::ServiceContract::new(Self::NAME, Self::VERSION)
+          #(.with_procedure(#contracts))*
+          #description
       }
     }
 
@@ -829,33 +916,14 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> syn::Result<TokenS
       const NAME: &'static str = #service_ty::NAME;
       const VERSION: u32 = #service_ty::VERSION;
 
-      fn contract() -> ::id_effect_rpc::ServiceContract {
+      fn contract() -> #c::ServiceContract {
         #service_ty::contract()
       }
     }
 
-    #[doc = #client_doc]
-    #[derive(::core::clone::Clone, ::core::fmt::Debug)]
-    #vis struct #client_ty<T> {
-      transport: T,
-    }
+    #server_half
 
-    impl<T: #rt::RpcTransport> #client_ty<T> {
-      /// The service version this client calls.
-      pub const VERSION: u32 = #version;
-
-      /// A client over `transport`.
-      pub fn new(transport: T) -> Self {
-        Self { transport }
-      }
-
-      /// The transport.
-      pub fn transport(&self) -> &T {
-        &self.transport
-      }
-
-      #(#methods)*
-    }
+    #client_half
   })
 }
 
@@ -956,7 +1024,9 @@ mod tests {
         trait Empty {}
       ),
     );
-    assert!(out.contains("let group = :: id_effect_rpc :: RpcGroup :: new ()"));
+    assert!(out.contains("let mut group = :: id_effect_rpc :: RpcGroup :: new ()"));
+    assert!(out.contains("ServiceContract :: new (Self :: NAME , Self :: VERSION)"));
+    assert!(out.contains(":: id_effect_rpc :: __rpc_server_half !"));
     assert!(out.contains("\"Empty\""));
   }
 
@@ -1148,7 +1218,12 @@ mod tests {
     for (name, kind) in KINDS {
       assert_eq!(kind.attr(), name);
       assert_eq!(kind.ident(), name);
-      assert!(kind.contract_kind().to_string().contains("ProcedureKind"));
+      assert!(
+        kind
+          .contract_kind(&quote!(::id_effect_rpc_core))
+          .to_string()
+          .contains("id_effect_rpc_core :: contract :: ProcedureKind")
+      );
     }
   }
 }
