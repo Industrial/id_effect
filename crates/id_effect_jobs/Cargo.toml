@@ -20,6 +20,8 @@ default = []
 # Cron entries that enqueue a job per tick, led by one node: `ClusterSingleton` over
 # `PgAdvisoryLease` (id_effect_node `pg`).
 cron = ["dep:id_effect_node", "id_effect_node/pg", "dep:id_effect_process"]
+# `PgJobQueue::listen`: workers in any process wake on `NOTIFY id_effect_jobs` (0.13.1 e11).
+pg-notify = ["id_effect_sql/pg"]
 
 [dependencies]
 # `schema-serde`: job payloads go `Schema` → `Unknown` → `serde_json::Value` → `jsonb`.

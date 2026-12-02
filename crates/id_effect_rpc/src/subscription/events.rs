@@ -71,7 +71,7 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use id_effect::{Ctx, DynEnv, Effect, Stream, die, sleep, succeed};
+use id_effect::{Ctx, DynEnv, Effect, Stream, WakeSignal, die, sleep, succeed};
 use id_effect_events::{EventLog, EventStoreError, RecordedEvent};
 
 use super::{CursorMismatch, TailConfig, position_after};
@@ -90,6 +90,7 @@ pub struct EventSubscription<Ev> {
   config: TailConfig,
   start: Start,
   readers: Arc<AtomicUsize>,
+  wake: Option<WakeSignal>,
 }
 
 /// Where a call without a cursor starts.
@@ -108,6 +109,7 @@ impl<Ev> Clone for EventSubscription<Ev> {
       config: self.config,
       start: self.start,
       readers: Arc::clone(&self.readers),
+      wake: self.wake.clone(),
     }
   }
 }
@@ -135,7 +137,19 @@ impl<Ev: Send + Sync + 'static> EventSubscription<Ev> {
       config: TailConfig::default(),
       start: Start::After(0),
       readers: Arc::new(AtomicUsize::new(0)),
+      wake: None,
     }
+  }
+
+  /// Wake idle readers early when `signal` fires: after a read that found nothing new, a reader
+  /// waits for the poll interval *or* the next notification, whichever comes first. Feed it from
+  /// whatever announces appends, such as `id_effect_sql::pg::PgNotifications::wake` on the
+  /// channel the writer `NOTIFY`s, or an in-process appender. Polling stays the backstop, so a
+  /// lost notification costs one poll interval, never an event.
+  #[must_use]
+  pub fn with_wake_signal(mut self, signal: WakeSignal) -> Self {
+    self.wake = Some(signal);
+    self
   }
 
   /// Read with `config` (batch size and poll interval).
@@ -234,6 +248,7 @@ impl<Ev: Send + Sync + 'static> EventSubscription<Ev> {
       position: Arc::new(AtomicU64::new(from)),
       at_head: Arc::new(AtomicBool::new(at_head)),
       project: Arc::new(Mutex::new(project)),
+      wake: self.wake.clone(),
       _open: OpenReader::new(Arc::clone(&self.readers)),
     };
     Ok(Stream::from_pull(move |_| reader.next()))
@@ -265,6 +280,7 @@ struct Reader<Ev, F> {
   position: Arc<AtomicU64>,
   at_head: Arc<AtomicBool>,
   project: Arc<Mutex<F>>,
+  wake: Option<WakeSignal>,
   _open: OpenReader,
 }
 
@@ -284,6 +300,12 @@ where
     let project = Arc::clone(&self.project);
     let interval = self.config.poll_interval();
     let (log, batch_size) = (Arc::clone(&self.log), self.config.batch_size());
+    // Read the wake generation before the log: a notification between an empty read and the
+    // wait then ends the wait at once instead of being lost.
+    let wake = self.wake.clone().map(|w| {
+      let seen = w.generation();
+      (w, seen)
+    });
     self
       .start()
       .flat_map(move |from| {
@@ -310,7 +332,13 @@ where
           })
           .collect();
         if fresh.is_empty() {
-          return sleep(interval).map(|()| Some(Vec::new()));
+          let idle: Effect<(), E, DynEnv> = match wake {
+            Some((signal, seen)) => {
+              sleep(interval).race(signal.wait_since(seen).map_err(|never| match never {}))
+            }
+            None => sleep(interval),
+          };
+          return idle.map(|()| Some(Vec::new()));
         }
         position.store(last, Ordering::Release);
         let mut project = project.lock().unwrap_or_else(PoisonError::into_inner);
@@ -396,6 +424,38 @@ mod tests {
       panic!("the read after position 3 fails")
     };
     assert!(format!("{cause:?}").contains("reading the event log"));
+  }
+
+  #[test]
+  fn a_wake_signal_ends_an_idle_readers_poll_wait_early() {
+    let store = MemoryEventStore::<i64>::new();
+    let _ = store.append("a", &[1]).block_on();
+    let signal = WakeSignal::new();
+    // An hour between polls: only the signal can deliver the second event in time.
+    let feed = EventSubscription::new(store.clone())
+      .with_config(TailConfig::new().with_poll_interval(std::time::Duration::from_secs(3600)))
+      .with_wake_signal(signal.clone());
+    let writer = std::thread::spawn({
+      let store = store.clone();
+      move || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let _ = store.append("a", &[2]).block_on();
+        signal.notify();
+      }
+    });
+    let started = std::time::Instant::now();
+    let Exit::Success(events) = collect(feed.events(None).unwrap(), 2) else {
+      panic!("events")
+    };
+    writer.join().unwrap();
+    assert_eq!(
+      events.iter().map(|e| e.position).collect::<Vec<_>>(),
+      [1, 2]
+    );
+    assert!(
+      started.elapsed() < std::time::Duration::from_secs(10),
+      "woken, not polled"
+    );
   }
 
   /// A log whose head cannot be read.

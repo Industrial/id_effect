@@ -1,5 +1,6 @@
 //! Fiber coordination primitives: `Deferred` (one-shot), `Semaphore`, `Latch`, `Queue`,
-//! `Channel`, `PubSub`, `Ref`, `SynchronizedRef`, `SubscriptionRef` and `Supervisor`.
+//! `Channel`, `PubSub`, `Ref`, `SynchronizedRef`, `SubscriptionRef`, `Supervisor` and
+//! `WakeSignal`.
 //! Effect.ts semantics throughout.
 //!
 //! - **Plain constructors.** `Ref::new`, `Semaphore::new`, `Queue::bounded`, … build the
@@ -23,6 +24,7 @@ mod semaphore;
 mod subscription_ref;
 mod supervisor;
 mod synchronized_ref;
+mod wake_signal;
 
 pub use channel::*;
 pub use deferred::*;
@@ -34,3 +36,4 @@ pub use semaphore::*;
 pub use subscription_ref::*;
 pub use supervisor::*;
 pub use synchronized_ref::*;
+pub use wake_signal::WakeSignal;

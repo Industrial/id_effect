@@ -109,7 +109,7 @@ pub use job::{
   default_retry, retry_delay,
 };
 pub use memory::{MemoryJobQueue, memory_job_queue_layer};
-pub use pg::{PgJobQueue, enqueue_in, migrator, pg_job_queue_layer};
+pub use pg::{NOTIFY_CHANNEL, PgJobQueue, enqueue_in, migrator, pg_job_queue_layer};
 pub use queue::{
   Claimed, Enqueued, Fenced, JobError, JobFilter, JobOptions, JobQueue, JobQueueEnv, JobQueueExt,
   JobQueueService, JobRecord, JobStore, NewJob, QueueStats, RunAt, WakeSignal, enqueue,

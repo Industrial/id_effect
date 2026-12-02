@@ -18,7 +18,15 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
 # PostgreSQL driver (sqlx pool + PgSqlClient). Date-times bind and decode through our own codecs
 # into jiff (`pg::datetime`; sqlx's `time` / `chrono` features stay off). TLS: rustls with aws-lc-rs
 # and the Mozilla roots (webpki-roots), as for MySQL; no OpenSSL.
-pg = ["dep:sqlx", "dep:tokio", "sqlx/postgres", "sqlx/tls-rustls-aws-lc-rs"]
+pg = [
+  "dep:sqlx",
+  "dep:tokio",
+  "sqlx/postgres",
+  "sqlx/tls-rustls-aws-lc-rs",
+  # `PgNotifications`: reconnect delays and the listener loop (e11).
+  "tokio/time",
+  "tokio/macros",
+]
 # `testing::arb_sql_value`: proptest strategies over the portable `SqlValue` domain.
 proptest = ["dep:proptest", "id_effect/proptest"]
 # `migrate`: versioned migrations (tracking table, advisory lock, one transaction each). sqlx
@@ -113,6 +121,10 @@ name = "migrate"
 required-features = ["migrate", "pg"]
 
 # e10 (0.13.1): arrays, pgvector, no-transaction migrations, COPY, TimescaleDB (containers).
+[[test]]
+name = "pg_notify"
+required-features = ["pg"]
+
 [[test]]
 name = "pg_extensions"
 required-features = ["migrate", "pg"]

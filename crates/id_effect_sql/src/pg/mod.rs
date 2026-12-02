@@ -21,6 +21,7 @@ mod config;
 mod copy;
 mod datetime;
 mod error;
+mod notify;
 mod pool_key;
 mod providers;
 mod stream;
@@ -33,6 +34,7 @@ pub use config::{
 };
 pub use copy::COPY_BATCH_ROWS;
 pub use error::PgSqlError;
+pub use notify::{Notification, PgNotifications, WakeFeed};
 pub use pool_key::{PgPool, PgPoolEnv, provide_pg_pool};
 pub use providers::{PgSqlEnv, provide_pg_sql_client};
 pub use transaction::PgSqlTransaction;

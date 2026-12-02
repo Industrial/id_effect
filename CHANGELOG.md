@@ -82,6 +82,16 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   - A `Reconnect` schedule (any `Schedule`) redials after a drop, and the `on_connect` hook
     re-sends subscriptions on every connection.
   - Backpressure comes from a bounded buffer.
+- `LISTEN` as a wake-up (e11):
+  - `id_effect_sql::pg::PgNotifications` is a never-ending `Stream<Notification>` over
+    `LISTEN`. It reconnects and resubscribes after a dropped connection.
+  - `PgNotifications::wake` feeds a `WakeSignal`, and also fires after every reconnect.
+  - `id_effect::WakeSignal` (moved from `id_effect_jobs`, which re-exports it) is a
+    generation-counted wake-up for pollers.
+  - `EventSubscription::with_wake_signal` (id_effect_rpc) wakes idle subscription readers early.
+  - `PgJobQueue::with_notify` and `PgJobQueue::listen` (feature `pg-notify`) wake job workers
+    in other processes.
+  - Polling stays the backstop everywhere. Notify-to-subscriber latency is under 50 ms locally.
 - `id_effect_test`: `Postgres::pgvector()` (`pgvector/pgvector:pg17`), `Postgres::timescaledb()`
   (`timescale/timescaledb:latest-pg17`) and `Postgres::repository(..)`.
 - `id_effect_wasm` (e4): the browser executor.
