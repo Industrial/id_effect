@@ -100,12 +100,6 @@ type Pair = (
 fn assemble(parsed: Vec<(SqlxMigration, String)>) -> Result<Vec<Migration>, MigrateError> {
   let mut versions: BTreeMap<i64, Pair> = BTreeMap::new();
   for (migration, file) in parsed {
-    if migration.no_tx {
-      return Err(MigrateError::Source(format!(
-        "migration {file}: `-- no-transaction` is not supported (every migration runs in one \
-         transaction)"
-      )));
-    }
     let pair = versions.entry(migration.version).or_default();
     let slot = if migration.migration_type.is_down_migration() {
       &mut pair.1
@@ -188,7 +182,7 @@ mod tests {
   }
 
   #[test]
-  fn rejects_bad_versions_duplicates_orphans_and_no_transaction() {
+  fn rejects_bad_versions_duplicates_and_orphans() {
     assert!(source_error(from_files(files(&[("v1_x.sql", "")]))).contains("integer version"));
     assert!(
       source_error(from_files(files(&[("1_a.sql", ""), ("01_b.up.sql", "")])))
@@ -198,13 +192,16 @@ mod tests {
       source_error(from_files(files(&[("1_a.down.sql", "")])))
         .contains("1_a.down.sql has no up migration")
     );
-    assert!(
-      source_error(from_files(files(&[(
-        "1_a.sql",
-        "-- no-transaction\nCREATE INDEX CONCURRENTLY i ON t (id)"
-      )])))
-      .contains("no-transaction")
-    );
+  }
+
+  #[test]
+  fn accepts_no_transaction_scripts() {
+    let ms = from_files(files(&[(
+      "1_a.sql",
+      "-- no-transaction\nCREATE INDEX CONCURRENTLY i ON t (id)",
+    )]))
+    .unwrap();
+    assert!(ms[0].is_no_transaction());
   }
 
   #[test]

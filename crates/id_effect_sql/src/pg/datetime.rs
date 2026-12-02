@@ -197,7 +197,13 @@ fn wire_bytes<const N: usize>(value: &PgValueRef<'_>, ty: &str) -> Result<[u8; N
 /// `Type`, `Encode` and `Decode` for a wrapper: its OID, and its conversions to and from the
 /// wire integer.
 macro_rules! pg_codec {
-  ($wrapper:ident, $oid:literal, $name:literal, $int:ty, $to_wire:expr, $from_wire:expr) => {
+  ($wrapper:ident, $oid:literal, $array_oid:literal, $name:literal, $int:ty, $to_wire:expr, $from_wire:expr) => {
+    impl sqlx::postgres::PgHasArrayType for $wrapper {
+      fn array_type_info() -> PgTypeInfo {
+        PgTypeInfo::with_oid(Oid($array_oid))
+      }
+    }
+
     impl sqlx::Type<Postgres> for $wrapper {
       fn type_info() -> PgTypeInfo {
         PgTypeInfo::with_oid(Oid($oid))
@@ -227,6 +233,7 @@ macro_rules! pg_codec {
 pg_codec!(
   PgTimestamp,
   1184,
+  1185,
   "timestamptz",
   i64,
   timestamp_to_wire,
@@ -235,13 +242,30 @@ pg_codec!(
 pg_codec!(
   PgDateTime,
   1114,
+  1115,
   "timestamp",
   i64,
   datetime_to_wire,
   datetime_from_wire
 );
-pg_codec!(PgDate, 1082, "date", i32, date_to_wire, date_from_wire);
-pg_codec!(PgTime, 1083, "time", i64, time_to_wire, time_from_wire);
+pg_codec!(
+  PgDate,
+  1082,
+  1182,
+  "date",
+  i32,
+  date_to_wire,
+  date_from_wire
+);
+pg_codec!(
+  PgTime,
+  1083,
+  1183,
+  "time",
+  i64,
+  time_to_wire,
+  time_from_wire
+);
 
 #[cfg(test)]
 mod tests {

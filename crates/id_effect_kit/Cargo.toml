@@ -70,7 +70,12 @@ cluster = [
 # The `#[rpc::service]` expansion names `::id_effect_rpc`: keep that crate as a dependency too.
 # With `cluster`, also channels and mesh RPC (`id_effect_rpc/channels`, `id_effect_rpc/mesh`);
 # with `events`, subscriptions backed by an event log; with `http3`, RPC over HTTP/3.
-rpc = ["web", "dep:id_effect_rpc", "id_effect_rpc/client"]
+rpc = [
+  "web",
+  "dep:id_effect_rpc",
+  "id_effect_rpc/client",
+  "id_effect_rpc/server",
+]
 # Every RPC kind over one WebSocket (`GET /rpc/ws`, resume across reconnects) and subscriptions
 # and server streams over server-sent events, client and server, on top of `rpc`.
 rpc-ws = ["rpc", "id_effect_rpc/ws", "id_effect_rpc/sse"]
@@ -264,31 +269,31 @@ full = [
 ]
 
 [dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0" }
-id_effect_cli = { path = "../id_effect_cli", version = "0.13.0", default-features = false }
-id_effect_config = { path = "../id_effect_config", version = "0.13.0" }
-id_effect_axum = { path = "../id_effect_axum", version = "0.13.0", optional = true }
-id_effect_sql = { path = "../id_effect_sql", version = "0.13.0", optional = true }
-id_effect_opentelemetry = { path = "../id_effect_opentelemetry", version = "0.13.0", optional = true }
-id_effect_node = { path = "../id_effect_node", version = "0.13.0", optional = true }
-id_effect_auth = { path = "../id_effect_auth", version = "0.13.0", optional = true }
-id_effect_authz = { path = "../id_effect_authz", version = "0.13.0", optional = true }
-id_effect_redis = { path = "../id_effect_redis", version = "0.13.0", optional = true }
-id_effect_test = { path = "../id_effect_test", version = "0.13.0", optional = true }
-id_effect_jobs = { path = "../id_effect_jobs", version = "0.13.0", optional = true }
-id_effect_messaging = { path = "../id_effect_messaging", version = "0.13.0", optional = true }
-id_effect_mail = { path = "../id_effect_mail", version = "0.13.0", optional = true }
-id_effect_console = { path = "../id_effect_console", version = "0.13.0", optional = true }
-id_effect_storage = { path = "../id_effect_storage", version = "0.13.0", optional = true }
-id_effect_events = { path = "../id_effect_events", version = "0.13.0", optional = true }
-id_effect_platform = { path = "../id_effect_platform", version = "0.13.0", optional = true }
-id_effect_logger = { path = "../id_effect_logger", version = "0.13.0", optional = true }
-id_effect_workflow = { path = "../id_effect_workflow", version = "0.13.0", optional = true }
-id_effect_rpc = { path = "../id_effect_rpc", version = "0.13.0", optional = true, default-features = false }
-id_effect_process = { path = "../id_effect_process", version = "0.13.0", optional = true }
-id_effect_ai = { path = "../id_effect_ai", version = "0.13.0", optional = true }
-id_effect_i18n = { path = "../id_effect_i18n", version = "0.13.0", optional = true }
-id_effect_admin = { path = "../id_effect_admin", version = "0.13.0", optional = true }
+id_effect = { path = "../id_effect", version = "0.13.1" }
+id_effect_cli = { path = "../id_effect_cli", version = "0.13.1", default-features = false }
+id_effect_config = { path = "../id_effect_config", version = "0.13.1" }
+id_effect_axum = { path = "../id_effect_axum", version = "0.13.1", optional = true }
+id_effect_sql = { path = "../id_effect_sql", version = "0.13.1", optional = true }
+id_effect_opentelemetry = { path = "../id_effect_opentelemetry", version = "0.13.1", optional = true }
+id_effect_node = { path = "../id_effect_node", version = "0.13.1", optional = true }
+id_effect_auth = { path = "../id_effect_auth", version = "0.13.1", optional = true }
+id_effect_authz = { path = "../id_effect_authz", version = "0.13.1", optional = true }
+id_effect_redis = { path = "../id_effect_redis", version = "0.13.1", optional = true }
+id_effect_test = { path = "../id_effect_test", version = "0.13.1", optional = true }
+id_effect_jobs = { path = "../id_effect_jobs", version = "0.13.1", optional = true }
+id_effect_messaging = { path = "../id_effect_messaging", version = "0.13.1", optional = true }
+id_effect_mail = { path = "../id_effect_mail", version = "0.13.1", optional = true }
+id_effect_console = { path = "../id_effect_console", version = "0.13.1", optional = true }
+id_effect_storage = { path = "../id_effect_storage", version = "0.13.1", optional = true }
+id_effect_events = { path = "../id_effect_events", version = "0.13.1", optional = true }
+id_effect_platform = { path = "../id_effect_platform", version = "0.13.1", optional = true }
+id_effect_logger = { path = "../id_effect_logger", version = "0.13.1", optional = true }
+id_effect_workflow = { path = "../id_effect_workflow", version = "0.13.1", optional = true }
+id_effect_rpc = { path = "../id_effect_rpc", version = "0.13.1", optional = true, default-features = false }
+id_effect_process = { path = "../id_effect_process", version = "0.13.1", optional = true }
+id_effect_ai = { path = "../id_effect_ai", version = "0.13.1", optional = true }
+id_effect_i18n = { path = "../id_effect_i18n", version = "0.13.1", optional = true }
+id_effect_admin = { path = "../id_effect_admin", version = "0.13.1", optional = true }
 # `tenancy` with `web`: the `TenancyLayer` and the `Tenancy` extractor (the versions
 # id_effect_axum already uses).
 axum = { version = "0.8.9", optional = true, default-features = false }
@@ -313,3 +318,5 @@ all-features = true
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh. Platform (ADR 0010 Amendment 4,
 # ADR 0012): the Ledger reference app under examples/reference/ depends on it.
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

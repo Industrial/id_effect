@@ -9,6 +9,10 @@
 //! at most [`MAX_REPAIR_RETRIES`] repair retry, configurable down to none
 //! ([`StructuredOptions`]); after that the failure is [`StructuredError::Decode`].
 //!
+//! [`StructuredOptions::with_native_json`] also asks the vendor for its native JSON mode
+//! ([`ChatRequest::response_format`]: OpenAI's `json_schema`). Vendors without one ignore it,
+//! so the instruction, decode and repair above are the fallback that always runs.
+//!
 //! ```
 //! use id_effect::{HCons, HNil, Schema};
 //! use id_effect_ai::structured::{StructuredError, complete_structured};
@@ -35,7 +39,9 @@ use id_effect::schema::{json_schema_for, unknown_from_serde_json};
 use id_effect::{Effect, HList, HasSchema, Selector, Unknown, fail, need, succeed};
 use thiserror::Error;
 
-use crate::chat::{ChatMessage, ChatRequest, ChatResponse, LanguageModelService, Usage};
+use crate::chat::{
+  ChatMessage, ChatRequest, ChatResponse, LanguageModelService, ResponseFormat, Usage,
+};
 use crate::error::{AiError, truncate_detail};
 
 /// Upper bound on repair retries: one (the model gets one chance to correct its reply).
@@ -64,13 +70,15 @@ pub enum StructuredError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StructuredOptions {
   repair_retries: u8,
+  native_json: bool,
 }
 
 impl Default for StructuredOptions {
-  /// One repair retry.
+  /// One repair retry, no vendor-native JSON mode.
   fn default() -> Self {
     Self {
       repair_retries: MAX_REPAIR_RETRIES,
+      native_json: false,
     }
   }
 }
@@ -93,7 +101,29 @@ impl StructuredOptions {
   pub fn repair_retries(&self) -> u8 {
     self.repair_retries
   }
+
+  /// Also asks for the vendor's native JSON mode: when the request has no
+  /// [`response_format`](ChatRequest::response_format) yet, it gets
+  /// [`ResponseFormat::JsonSchema`] named [`NATIVE_JSON_FORMAT_NAME`] with `T`'s JSON Schema
+  /// (not strict). Adapters with a JSON mode (OpenAI and OpenAI-compatible servers) send it;
+  /// the others ignore it. The schema instruction, the decode through `T`'s schema and the
+  /// repair retry run either way, so a vendor without the mode, or a reply that still does not
+  /// fit, is handled as before. Off by default: a server that does not know the field may
+  /// refuse the request.
+  #[must_use]
+  pub fn with_native_json(mut self) -> Self {
+    self.native_json = true;
+    self
+  }
+
+  /// Whether the vendor-native JSON mode is requested ([`with_native_json`](Self::with_native_json)).
+  pub fn native_json(&self) -> bool {
+    self.native_json
+  }
 }
+
+/// The [`ResponseFormat::JsonSchema`] name [`StructuredOptions::with_native_json`] sends.
+pub const NATIVE_JSON_FORMAT_NAME: &str = "structured_output";
 
 /// A decoded reply with what it cost.
 #[derive(Debug, Clone, PartialEq)]
@@ -153,6 +183,12 @@ where
   req
     .messages
     .insert(0, ChatMessage::system(schema_instruction::<T>()));
+  if options.native_json && req.response_format.is_none() {
+    req.response_format = Some(ResponseFormat::json_schema(
+      NATIVE_JSON_FORMAT_NAME,
+      json_schema_for::<T>(),
+    ));
+  }
   attempt(model, req, options.repair_retries, 1, Usage::default())
 }
 
@@ -239,6 +275,12 @@ mod tests {
         .without_repair()
         .repair_retries(),
       0
+    );
+    assert!(!StructuredOptions::default().native_json());
+    assert!(
+      StructuredOptions::default()
+        .with_native_json()
+        .native_json()
     );
   }
 }

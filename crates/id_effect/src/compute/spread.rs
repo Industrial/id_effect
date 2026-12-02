@@ -1,7 +1,8 @@
 //! CPU spread token bucket for [`MetricMode::Spread`](super::policy::MetricMode::Spread).
 
+use crate::time::Instant;
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Token bucket capping per-worker CPU share under spread policy.
 #[derive(Debug)]

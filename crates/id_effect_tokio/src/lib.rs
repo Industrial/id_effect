@@ -38,15 +38,44 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_tokio is native-only: it runs effects on tokio's multi-thread runtime. In the \
+   browser, run effects with id_effect_wasm."
+);
+
+use id_effect::time::Instant;
 use std::fmt;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::Instant;
 
 use id_effect::Exit;
 use id_effect::{Effect, Executor, FiberHandle, HNil, Runtime};
 
 pub use id_effect::TokioExecutor;
+pub use id_effect::{AlreadyInstalled, NoRuntimeInstalled};
+
+/// Installs the default tokio runtime ([`Runtime::new`]: a multi-thread runtime with every
+/// driver enabled) as id_effect's process-wide runtime, the one behind [`Runtime::global`] and
+/// [`Effect::block_on`]. Call it once at the program edge.
+///
+/// With id_effect's `tokio` feature (on by default) the same runtime starts by itself on first
+/// use, so calling this is optional; it makes the choice explicit, and it is required when the
+/// program's dependency on id_effect sets `default-features = false` (ADR 0017 §1).
+///
+/// # Errors
+///
+/// [`AlreadyInstalled`] if a process-wide runtime is already set (an earlier install, or the lazy
+/// default after a blocking edge already ran).
+///
+/// # Panics
+///
+/// If the tokio runtime cannot be built (for example, worker threads cannot be spawned).
+pub fn install() -> Result<(), AlreadyInstalled> {
+  let rt = Runtime::new().expect("id_effect_tokio: cannot start the default tokio runtime");
+  Runtime::install(rt)
+}
 
 /// An owned tokio runtime, shut down without blocking when the last [`TokioRuntime`] clone drops
 /// (dropping a tokio runtime inside an async context panics, and its default shutdown waits on

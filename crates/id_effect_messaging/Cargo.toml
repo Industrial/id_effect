@@ -17,12 +17,12 @@ name = "id_effect_messaging"
 
 [dependencies]
 # `schema-serde`: typed payloads go `Schema` → `Unknown` → `serde_json::Value` → JSON bytes.
-id_effect = { path = "../id_effect", version = "0.13.0", features = [
+id_effect = { path = "../id_effect", version = "0.13.1", features = [
   "schema-serde",
 ] }
 # The outbox and inbox tables run on any `SqlClient`; `migrate` ships their schema as a
 # `Migrator` with its own tracking table (`migrator()`).
-id_effect_sql = { path = "../id_effect_sql", version = "0.13.0", features = [
+id_effect_sql = { path = "../id_effect_sql", version = "0.13.1", features = [
   "migrate",
 ] }
 # Same floor as id_effect_sql (whose timestamp type it is).
@@ -41,3 +41,5 @@ all-features = true
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh. Platform: the Ledger reference
 # app (examples/reference/ledger, CI-tested) depends on it (ADR 0010 Amendment 6, ADR 0012).
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

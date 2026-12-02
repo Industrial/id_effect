@@ -48,12 +48,13 @@
 //! `TestExecutor::advance`, and [`WallClock::jump`] simulates a suspended process or a clock
 //! step.
 
+use crate::time::Instant;
 use std::fmt;
 use std::future::ready;
 use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{AmbiguousOffset, TimeZone};

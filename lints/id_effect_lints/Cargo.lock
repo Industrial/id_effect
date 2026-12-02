@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_lints"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dylint_linting",
  "dylint_testing",

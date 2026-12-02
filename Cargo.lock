@@ -665,7 +665,7 @@ dependencies = [
 
 [[package]]
 name = "book_snippets"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "bytes",
@@ -947,7 +947,7 @@ checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
 
 [[package]]
 name = "cli_minimal"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "clap",
  "id_effect",
@@ -2116,6 +2116,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "gloo-timers"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "js-sys",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "group"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2390,7 +2402,7 @@ checksum = "9171a2ea8a68358193d15dd5d70c1c10a2afc3e7e4c5bc92bc9f025cebd7359c"
 
 [[package]]
 name = "http_showcase"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -2650,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "criterion",
  "flume 0.12.0",
@@ -2668,11 +2680,12 @@ dependencies = [
  "sysinfo",
  "tokio",
  "trybuild",
+ "web-time",
 ]
 
 [[package]]
 name = "id_effect_admin"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -2692,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_ai"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2706,6 +2719,7 @@ dependencies = [
  "id_effect_cli",
  "id_effect_config",
  "id_effect_platform",
+ "id_effect_platform_core",
  "id_effect_tokio",
  "rand 0.9.5",
  "rmcp",
@@ -2718,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_auth"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "argon2",
  "aws-lc-rs",
@@ -2754,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_authz"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "http-body-util",
@@ -2770,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_axum"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2818,7 +2832,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_cli"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2828,8 +2842,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_compute"
+version = "0.13.1"
+dependencies = [
+ "id_effect",
+]
+
+[[package]]
 name = "id_effect_config"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "dotenvy",
  "figment",
@@ -2851,7 +2872,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_console"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -2871,7 +2892,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_events"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_sql",
@@ -2887,7 +2908,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_fp"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "im",
@@ -2898,7 +2919,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_fsm"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_proc_macro",
@@ -2908,7 +2929,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_i18n"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "criterion",
@@ -2928,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_jobs"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_node",
@@ -2941,7 +2962,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_kit"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -2978,7 +2999,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_logger"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "rstest",
@@ -2991,14 +3012,14 @@ dependencies = [
 
 [[package]]
 name = "id_effect_macro"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
 ]
 
 [[package]]
 name = "id_effect_mail"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -3020,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_messaging"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_sql",
@@ -3031,7 +3052,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_node"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3064,7 +3085,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_opentelemetry"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "http",
@@ -3089,7 +3110,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_optics"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "im",
@@ -3101,9 +3122,11 @@ dependencies = [
 
 [[package]]
 name = "id_effect_platform"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bytes",
+ "futures-util",
+ "getrandom 0.3.4",
  "h3",
  "h3-quinn",
  "http",
@@ -3113,6 +3136,7 @@ dependencies = [
  "id_effect",
  "id_effect_config",
  "id_effect_platform",
+ "id_effect_platform_core",
  "id_effect_tokio",
  "instant-acme",
  "quinn",
@@ -3130,6 +3154,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
+ "tokio-tungstenite",
  "tower-layer",
  "tower-service",
  "tracing",
@@ -3138,8 +3163,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_platform_core"
+version = "0.13.1"
+dependencies = [
+ "futures",
+ "http",
+ "id_effect",
+ "reqwest",
+ "rstest",
+ "serde",
+ "serde_json",
+ "url",
+]
+
+[[package]]
+name = "id_effect_platform_web"
+version = "0.13.1"
+dependencies = [
+ "id_effect",
+ "id_effect_platform_core",
+ "id_effect_wasm",
+ "js-sys",
+ "send_wrapper",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
+]
+
+[[package]]
 name = "id_effect_proc_macro"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_optics",
@@ -3150,7 +3205,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_process"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "pollster 0.4.0",
@@ -3159,7 +3214,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_redis"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -3180,7 +3235,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_resilience"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "rstest",
@@ -3189,10 +3244,9 @@ dependencies = [
 
 [[package]]
 name = "id_effect_rpc"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
- "base64 0.22.1",
  "bytes",
  "criterion",
  "futures-util",
@@ -3212,7 +3266,9 @@ dependencies = [
  "id_effect_opentelemetry",
  "id_effect_platform",
  "id_effect_process",
- "id_effect_rpc_macros",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "id_effect_rpc_server",
  "id_effect_test",
  "id_effect_tokio",
  "jsonschema",
@@ -3222,13 +3278,9 @@ dependencies = [
  "rand 0.9.5",
  "rstest",
  "rustls",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
- "serde_yaml",
- "sha2 0.10.9",
  "socket2",
- "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
@@ -3240,12 +3292,59 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_rpc_client"
+version = "0.13.1"
+dependencies = [
+ "futures-util",
+ "http",
+ "id_effect",
+ "id_effect_axum",
+ "id_effect_config",
+ "id_effect_platform_core",
+ "id_effect_rpc_core",
+ "js-sys",
+ "rustls",
+ "rustls-platform-verifier",
+ "send_wrapper",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+ "tungstenite",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
+name = "id_effect_rpc_core"
+version = "0.13.1"
+dependencies = [
+ "axum",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "id_effect",
+ "id_effect_rpc_macros",
+ "postcard",
+ "rand 0.9.5",
+ "rstest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "id_effect_rpc_macros"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_axum",
  "id_effect_rpc",
+ "proc-macro-crate",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -3253,8 +3352,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_rpc_server"
+version = "0.13.1"
+dependencies = [
+ "axum",
+ "futures-util",
+ "http",
+ "http-body-util",
+ "id_effect",
+ "id_effect_authz",
+ "id_effect_axum",
+ "id_effect_events",
+ "id_effect_node",
+ "id_effect_process",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "postcard",
+ "proptest",
+ "rand 0.9.5",
+ "rstest",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "id_effect_sql"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "criterion",
  "id_effect",
@@ -3278,7 +3408,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_storage"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "async-trait",
  "bytes",
@@ -3298,7 +3428,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_test"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "bollard",
@@ -3321,7 +3451,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_tokio"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "cpu-time",
  "criterion",
@@ -3331,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_tool"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "clap",
@@ -3352,8 +3482,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_wasm"
+version = "0.13.1"
+dependencies = [
+ "gloo-timers",
+ "id_effect",
+ "send_wrapper",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "id_effect_workflow"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
  "id_effect_jobs",
@@ -3747,7 +3889,7 @@ dependencies = [
 
 [[package]]
 name = "ledger"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -3948,6 +4090,16 @@ checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
 dependencies = [
  "mime",
  "unicase",
+]
+
+[[package]]
+name = "minicov"
+version = "0.3.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4869b6a491569605d66d3952bcdf03df789e5b536e5f0cf7758a7f08a55ae24d"
+dependencies = [
+ "cc",
+ "walkdir",
 ]
 
 [[package]]
@@ -4618,7 +4770,7 @@ checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
 name = "pipeline"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect",
@@ -5218,7 +5370,7 @@ checksum = "ba39f3699c378cd8970968dcbff9c43159ea4cfbd88d43c00b22f2ef10a435d2"
 
 [[package]]
 name = "relay"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "headless_chrome",
@@ -5344,6 +5496,28 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "rpc_web_interop"
+version = "0.13.1"
+dependencies = [
+ "axum",
+ "futures-util",
+ "gloo-timers",
+ "id_effect",
+ "id_effect_axum",
+ "id_effect_platform_core",
+ "id_effect_platform_web",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "id_effect_rpc_server",
+ "id_effect_wasm",
+ "serde_json",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+ "web-sys",
 ]
 
 [[package]]
@@ -5663,7 +5837,7 @@ dependencies = [
 
 [[package]]
 name = "security_compile_fail"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "id_effect_admin",
@@ -5690,6 +5864,15 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
+
+[[package]]
+name = "send_wrapper"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cd0b0ec5f1c1ca621c432a25813d8d60c88abe6d3e08a3eb9cf37d97a0fe3d73"
+dependencies = [
+ "futures-core",
+]
 
 [[package]]
 name = "serde"
@@ -7335,6 +7518,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-bindgen-test"
+version = "0.3.79"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ae7499dfd45780a0a91d7ee6bb9ac51970a4479a41a89da443fdda5a39547d42"
+dependencies = [
+ "async-trait",
+ "cast",
+ "js-sys",
+ "libm",
+ "minicov",
+ "nu-ansi-term",
+ "num-traits",
+ "oorandom",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test-macro",
+ "wasm-bindgen-test-shared",
+]
+
+[[package]]
+name = "wasm-bindgen-test-macro"
+version = "0.3.79"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b84b5ac638bfb168196a1a461fcc8f46a294a18b1b6be52133b4e0db122cc9f"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "wasm-bindgen-test-shared"
+version = "0.2.129"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f692aa943ccd88363733b77063f32cfed5bc6cbea8e6e8b251b302f881606fe"
+
+[[package]]
 name = "wasm-streams"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7344,6 +7566,19 @@ dependencies = [
  "js-sys",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
+name = "wasm_counter"
+version = "0.13.1"
+dependencies = [
+ "gloo-timers",
+ "id_effect",
+ "id_effect_wasm",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
  "web-sys",
 ]
 

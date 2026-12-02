@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>id_effect wasm counter</title>
+  </head>
+  <body>
+    <script type="module">
+      import init, { run } from "./pkg/wasm_counter.js";
+      await init();
+      run();
+    </script>
+  </body>
+</html>

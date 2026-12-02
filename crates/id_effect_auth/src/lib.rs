@@ -71,6 +71,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_auth is native-only: it holds server-side credentials, sessions and \
+   identity-provider calls. In the browser, call the server through id_effect_rpc_client."
+);
+
 #[cfg(feature = "accounts")]
 pub mod account;
 pub mod apikey;

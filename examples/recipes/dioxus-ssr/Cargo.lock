@@ -1506,13 +1506,16 @@ dependencies = [
  "id_effect_axum",
  "id_effect_config",
  "id_effect_platform",
+ "id_effect_platform_web",
  "id_effect_rpc",
+ "id_effect_wasm",
  "rand 0.9.5",
  "serde",
  "serde_json",
  "tokio",
  "tower",
  "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -2224,7 +2227,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "flume",
  "futures",
@@ -2235,11 +2238,12 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tokio",
+ "web-time",
 ]
 
 [[package]]
 name = "id_effect_axum"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2267,7 +2271,7 @@ dependencies = [
 
 [[package]]
 name = "id_effect_config"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "figment",
  "id_effect",
@@ -2280,15 +2284,17 @@ dependencies = [
 
 [[package]]
 name = "id_effect_macro"
-version = "0.13.0"
+version = "0.13.1"
 
 [[package]]
 name = "id_effect_platform"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "bytes",
+ "getrandom 0.3.4",
  "http",
  "id_effect",
+ "id_effect_platform_core",
  "reqwest 0.13.5",
  "serde",
  "serde_json",
@@ -2298,8 +2304,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_platform_core"
+version = "0.13.1"
+dependencies = [
+ "futures",
+ "http",
+ "id_effect",
+ "reqwest 0.13.5",
+ "serde",
+ "url",
+]
+
+[[package]]
+name = "id_effect_platform_web"
+version = "0.13.1"
+dependencies = [
+ "id_effect",
+ "id_effect_platform_core",
+ "js-sys",
+ "send_wrapper",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+]
+
+[[package]]
 name = "id_effect_proc_macro"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2308,25 +2340,77 @@ dependencies = [
 
 [[package]]
 name = "id_effect_resilience"
-version = "0.13.0"
+version = "0.13.1"
 dependencies = [
  "id_effect",
 ]
 
 [[package]]
 name = "id_effect_rpc"
-version = "0.13.0"
+version = "0.13.1"
+dependencies = [
+ "id_effect_platform",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "id_effect_rpc_server",
+]
+
+[[package]]
+name = "id_effect_rpc_client"
+version = "0.13.1"
+dependencies = [
+ "futures-util",
+ "http",
+ "id_effect",
+ "id_effect_axum",
+ "id_effect_config",
+ "id_effect_platform_core",
+ "id_effect_rpc_core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "id_effect_rpc_core"
+version = "0.13.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
+ "http",
+ "id_effect",
+ "id_effect_rpc_macros",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "id_effect_rpc_macros"
+version = "0.13.1"
+dependencies = [
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "id_effect_rpc_server"
+version = "0.13.1"
+dependencies = [
+ "axum",
  "futures-util",
  "http",
  "http-body-util",
  "id_effect",
  "id_effect_axum",
- "id_effect_config",
- "id_effect_platform",
- "id_effect_rpc_macros",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
  "rand 0.9.5",
  "serde",
  "serde_json",
@@ -2339,12 +2423,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "id_effect_rpc_macros"
-version = "0.13.0"
+name = "id_effect_wasm"
+version = "0.13.1"
 dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
+ "gloo-timers",
+ "id_effect",
+ "send_wrapper",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
 ]
 
 [[package]]

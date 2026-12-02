@@ -6,9 +6,10 @@
 //! [`TestExecutor`](crate::TestExecutor) these operators follow its virtual clock and tests drive
 //! them with `advance`. A chunk is treated as arriving at one instant.
 
+use crate::time::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::pump::{PumpGuard, Recv, feed_pump, fiber_now, recv, start};
 use super::stream::{DEFAULT_CHUNK_SIZE, Step, Stream};

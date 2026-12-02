@@ -4,11 +4,11 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use id_effect::schema::serde_json_from_unknown;
-use id_effect::{Deferred, Effect, HCons, HList, HNil, Never, Selector, UtcDateTime, hlist, need};
+use id_effect::{Effect, HCons, HList, HNil, Selector, UtcDateTime, hlist, need};
 use id_effect_sql::SqlError;
 
 use crate::JobState;
@@ -472,65 +472,10 @@ where
   need::<JobQueueService>().flat_map(move |queue| queue.enqueue(job, opts).narrow())
 }
 
-/// In-process wake-ups from a store to the workers polling it (see [`JobStore::wake_signal`]).
-/// Cloning gives another handle to the same signal.
-#[derive(Clone, Default)]
-pub struct WakeSignal {
-  inner: Arc<Mutex<WakeState>>,
-}
-
-#[derive(Default)]
-struct WakeState {
-  generation: u64,
-  waiters: Deferred<(), Never>,
-}
-
-impl fmt::Debug for WakeSignal {
-  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-    f.debug_struct("WakeSignal")
-      .field("generation", &self.generation())
-      .finish()
-  }
-}
-
-impl WakeSignal {
-  /// A signal nobody waits on yet.
-  pub fn new() -> Self {
-    Self::default()
-  }
-
-  fn state(&self) -> MutexGuard<'_, WakeState> {
-    self.inner.lock().unwrap_or_else(PoisonError::into_inner)
-  }
-
-  /// Wakes every current waiter.
-  pub fn notify(&self) {
-    let woken = {
-      let mut st = self.state();
-      st.generation = st.generation.wrapping_add(1);
-      std::mem::take(&mut st.waiters)
-    };
-    woken.try_succeed(());
-  }
-
-  /// How many notifications so far (read before the work a later [`wait_since`](Self::wait_since)
-  /// waits after).
-  pub fn generation(&self) -> u64 {
-    self.state().generation
-  }
-
-  /// Completes at the first notification after `seen` ([`generation`](Self::generation)), at
-  /// once if there was one already.
-  pub fn wait_since<R: Send + Sync + 'static>(&self, seen: u64) -> Effect<(), Never, R> {
-    let st = self.state();
-    if st.generation != seen {
-      return id_effect::succeed(());
-    }
-    let waiters = st.waiters.clone();
-    drop(st);
-    waiters.wait()
-  }
-}
+/// Wake-ups from a store to the workers polling it (see [`JobStore::wake_signal`]): the kernel's
+/// [`id_effect::WakeSignal`], here since 0.13.0 and in the kernel since 0.13.1 (shared with the
+/// RPC event subscriptions and `id_effect_sql`'s `PgNotifications`).
+pub use id_effect::WakeSignal;
 
 /// `at + delay`, saturating at the latest representable instant.
 pub(crate) fn later(at: UtcDateTime, delay: Duration) -> UtcDateTime {

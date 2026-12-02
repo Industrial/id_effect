@@ -53,6 +53,9 @@ tasks:
       - run
       - -p
       - id_effect_platform
+      # `ws::connect` and its tests (0.13.1 e12) are behind the `ws` feature.
+      - --features
+      - ws
     inputs:
       - 'Cargo.toml'
       - 'src/**/*.rs'

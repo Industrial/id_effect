@@ -15,10 +15,10 @@
 //!   ([`on_update`](MetricListener::on_update)), on the updating thread. With no listener the
 //!   update path costs one atomic load.
 
+use crate::time::Instant;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
-use std::time::Instant;
 
 use super::metric::{
   Boundaries, Counter, Frequency, Gauge, Histogram, MetricCell, MetricKey, MetricKind, MetricState,

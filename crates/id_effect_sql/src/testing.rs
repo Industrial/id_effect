@@ -117,6 +117,9 @@ mod tests {
         SqlValue::Time(_) => typed::<Time>(&v)?,
         SqlValue::Decimal(_) => typed::<Decimal>(&v)?,
         SqlValue::Json(_) => typed::<serde_json::Value>(&v)?,
+        // Not generated: `arb_sql_value` feeds every driver, and arrays and vectors are pg-only.
+        SqlValue::Array(_) => typed::<crate::SqlArray>(&v)?,
+        SqlValue::Vector(_) => typed::<crate::Vector>(&v)?,
       }
     }
   }

@@ -57,6 +57,9 @@ tasks:
       - run
       - -p
       - id_effect
+      # `compute` is off by default from 0.13.1 (e3); test the Compute Fabric as before.
+      - --features
+      - compute
     inputs:
       - 'Cargo.toml'
       - 'src/**/*.rs'

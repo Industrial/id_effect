@@ -18,17 +18,17 @@ name = "id_effect_workflow"
 [dependencies]
 # `schema-serde`: inputs, outputs and step results go `Schema` → `Unknown` →
 # `serde_json::Value` → `jsonb`.
-id_effect = { path = "../id_effect", version = "0.13.0", features = [
+id_effect = { path = "../id_effect", version = "0.13.1", features = [
   "schema-serde",
 ] }
 # `PgWorkflowStore` runs on any `SqlClient`; `migrate` ships the schema as a `Migrator` with its
 # own tracking table (`migrator()`). No duroxide, no SQLite (0.11.0 D6).
-id_effect_sql = { path = "../id_effect_sql", version = "0.13.0", features = [
+id_effect_sql = { path = "../id_effect_sql", version = "0.13.1", features = [
   "migrate",
 ] }
 # Activities and durable timers are jobs on its queue: `run_at`, unique keys, retries by a
 # `Schedule`, workers on any node (0.11.0 D6).
-id_effect_jobs = { path = "../id_effect_jobs", version = "0.13.0" }
+id_effect_jobs = { path = "../id_effect_jobs", version = "0.13.1" }
 # Same floors as id_effect_sql (whose value types they are).
 jiff = "0.2.23"
 serde_json = "1"
@@ -46,3 +46,5 @@ all-features = true
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh (ADR 0010 Amendment 7). Tier
 # `platform` (ADR 0012 rule 4): the Ledger reference app runs its account closures on it.
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

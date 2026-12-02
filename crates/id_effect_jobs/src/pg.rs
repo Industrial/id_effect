@@ -258,7 +258,15 @@ pub struct PgJobQueue {
   client: SqlClientService,
   clock: WallClock,
   wake: WakeSignal,
+  notify: bool,
 }
+
+/// The channel [`PgJobQueue::with_notify`] sends on and `PgJobQueue::listen` listens on; the
+/// payload is the job's queue name.
+pub const NOTIFY_CHANNEL: &str = "id_effect_jobs";
+
+/// `pg_notify` on [`NOTIFY_CHANNEL`], the queue name as payload.
+const NOTIFY: &str = "SELECT pg_notify('id_effect_jobs', $1)";
 
 impl fmt::Debug for PgJobQueue {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -281,7 +289,28 @@ impl PgJobQueue {
       client,
       clock: WallClock::system(),
       wake: WakeSignal::new(),
+      notify: false,
     }
+  }
+
+  /// After every new enqueue, also `NOTIFY` [`NOTIFY_CHANNEL`] (payload: the queue), so workers
+  /// in other processes that `listen` (feature `pg-notify`) wake at once instead of at their next
+  /// poll. Workers in this process are woken either way.
+  #[must_use]
+  pub fn with_notify(mut self) -> Self {
+    self.notify = true;
+    self
+  }
+
+  /// Feeds this queue's [`WakeSignal`] from `LISTEN` on [`NOTIFY_CHANNEL`] over `client`'s
+  /// pool, so its idle workers wake on another process's enqueue (one sent
+  /// [`with_notify`](Self::with_notify), or any `NOTIFY id_effect_jobs`) and after the listener
+  /// reconnects. Polling stays the backstop. Listens until the returned feed is dropped; call it
+  /// inside a tokio runtime (feature `pg-notify`).
+  #[cfg(feature = "pg-notify")]
+  pub fn listen(&self, client: &id_effect_sql::pg::PgSqlClient) -> id_effect_sql::pg::WakeFeed {
+    id_effect_sql::pg::PgNotifications::new(client.pool().clone(), [NOTIFY_CHANNEL])
+      .wake(self.wake.clone())
   }
 
   /// Reads every time from `clock` instead of the system clock.
@@ -327,15 +356,25 @@ impl JobQueue for PgJobQueue {
     if let Err(e) = job.validate() {
       return fail(e);
     }
-    let wake = self.wake.clone();
+    let (wake, notify) = (self.wake.clone(), self.notify);
+    let queue = job.queue.clone();
+    let client = self.client.clone();
     self
       .at_now(move |client, now| client.query(ENQUEUE, &enqueue_params(&job, now)))
       .flat_map(|rows| ready(enqueued(&rows)))
-      .map(move |done| {
-        if done.is_new() {
-          wake.notify();
+      .flat_map(move |done| {
+        if !done.is_new() {
+          return succeed(done);
         }
-        done
+        wake.notify();
+        if !notify {
+          return succeed(done);
+        }
+        client
+          // `execute`: `pg_notify` returns `void`, which a row decode refuses.
+          .execute(NOTIFY, &[SqlValue::Text(queue.as_str().to_owned())])
+          .map_err(JobError::Sql)
+          .map(move |_| done)
       })
   }
 

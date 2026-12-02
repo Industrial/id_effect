@@ -2,8 +2,10 @@
 //!
 //! Decoding switches on each column's type once per result set and shares one
 //! `Arc<[SqlColumn]>` among its rows. Columns of a type outside [`SqlType`] (inet, interval,
-//! arrays, ranges, …) are an error naming the column and suggesting a `::text` cast; enum
-//! columns decode as text.
+//! ranges, multi-dimensional arrays, arrays of enums, …) are an error naming the column and
+//! suggesting a `::text` cast; enum columns decode as text. One-dimensional arrays of the
+//! scalar types decode as [`SqlValue::Array`], and pgvector `vector` columns as
+//! [`SqlValue::Vector`].
 //!
 //! Dates and times bind and decode through our own codecs for pg's binary form (microseconds /
 //! days since 2000-01-01, see `datetime`) with checked arithmetic, so `±infinity`, values beyond
@@ -20,7 +22,7 @@ use sqlx::postgres::{PgArgumentBuffer, PgArguments, PgRow, PgTypeInfo, PgTypeKin
 use sqlx::{Column as _, Row as _, TypeInfo as _, ValueRef as _};
 
 use super::datetime::{PgDate, PgDateTime, PgTime, PgTimestamp};
-use crate::{SqlColumn, SqlError, SqlRow, SqlType, SqlValue};
+use crate::{SqlArray, SqlColumn, SqlError, SqlRow, SqlType, SqlValue};
 
 /// SQL NULL bound with the unspecified type (OID 0): the server infers it from the statement.
 struct UntypedNull;
@@ -66,9 +68,122 @@ pub(super) fn bind_query<'q>(
       SqlValue::Time(v) => query.bind(PgTime(*v)),
       SqlValue::Decimal(v) => query.bind(*v),
       SqlValue::Json(v) => query.bind(sqlx::types::Json(v.clone())),
+      SqlValue::Array(a) => bind_array(query, a).map_err(out_of_range)?,
+      SqlValue::Vector(v) => query.bind(PgVector(v.clone())),
     };
   }
   Ok(query)
+}
+
+/// The array's items as `Vec<Option<T>>`, `pick` converting each non-NULL one.
+fn items_of<T>(
+  a: &SqlArray,
+  pick: impl Fn(&SqlValue) -> Option<Result<T, String>>,
+) -> Result<Vec<Option<T>>, String> {
+  a.items()
+    .iter()
+    .map(|v| match v {
+      SqlValue::Null => Ok(None),
+      other => pick(other)
+        .unwrap_or_else(|| Err(format!("array item {other:?} is not a {:?}", a.element())))
+        .map(Some),
+    })
+    .collect()
+}
+
+/// Binds `a` as a pg array of its element type (`INT4[]`, `TEXT[]`, …), NULL items included.
+fn bind_array<'q>(query: PgQuery<'q>, a: &SqlArray) -> Result<PgQuery<'q>, String> {
+  macro_rules! typed {
+    ($variant:ident, |$x:ident| $conv:expr) => {
+      query.bind(items_of(a, |v| match v {
+        SqlValue::$variant($x) => Some($conv),
+        _ => None,
+      })?)
+    };
+  }
+  Ok(match a.element() {
+    SqlType::Bool => typed!(Bool, |x| Ok(*x)),
+    SqlType::I16 => typed!(I16, |x| Ok(*x)),
+    SqlType::I32 => typed!(I32, |x| Ok(*x)),
+    SqlType::I64 => typed!(I64, |x| Ok(*x)),
+    SqlType::F32 => typed!(F32, |x| Ok(*x)),
+    SqlType::F64 => typed!(F64, |x| Ok(*x)),
+    SqlType::Text => typed!(Text, |x| Ok(x.clone())),
+    SqlType::Bytes => typed!(Bytes, |x| Ok(x.clone())),
+    SqlType::Uuid => typed!(Uuid, |x| Ok(*x)),
+    SqlType::Timestamp => typed!(Timestamp, |x| PgTimestamp::checked(*x)),
+    SqlType::DateTime => typed!(DateTime, |x| PgDateTime::checked(*x)),
+    SqlType::Date => typed!(Date, |x| PgDate::checked(*x)),
+    SqlType::Time => typed!(Time, |x| Ok(PgTime(*x))),
+    SqlType::Decimal => typed!(Decimal, |x| Ok(*x)),
+    SqlType::Json => typed!(Json, |x| Ok(sqlx::types::Json(x.clone()))),
+    other => return Err(format!("{other:?} cannot be an array element")),
+  })
+}
+
+/// pgvector's `vector`. Binary form: dimensions (u16), an unused u16, then each component as a
+/// big-endian f32. The type is resolved by name, so binding one without the extension fails
+/// with `TypeNotFound`, which becomes [`SqlError::ExtensionMissing`].
+struct PgVector(Vec<f32>);
+
+impl sqlx::Type<Postgres> for PgVector {
+  fn type_info() -> PgTypeInfo {
+    PgTypeInfo::with_name("vector")
+  }
+}
+
+impl Encode<'_, Postgres> for PgVector {
+  fn encode_by_ref(&self, buf: &mut PgArgumentBuffer) -> Result<IsNull, BoxDynError> {
+    let dim = u16::try_from(self.0.len())
+      .map_err(|_| format!("a vector has at most {} dimensions", u16::MAX))?;
+    buf.extend_from_slice(&dim.to_be_bytes());
+    buf.extend_from_slice(&0_u16.to_be_bytes());
+    for x in &self.0 {
+      buf.extend_from_slice(&x.to_be_bytes());
+    }
+    Ok(IsNull::No)
+  }
+}
+
+impl<'r> Decode<'r, Postgres> for PgVector {
+  fn decode(value: sqlx::postgres::PgValueRef<'r>) -> Result<Self, BoxDynError> {
+    match value.format() {
+      sqlx::postgres::PgValueFormat::Binary => decode_vector(value.as_bytes()?).map(PgVector),
+      sqlx::postgres::PgValueFormat::Text => parse_vector(value.as_str()?).map(PgVector),
+    }
+  }
+}
+
+fn decode_vector(bytes: &[u8]) -> Result<Vec<f32>, BoxDynError> {
+  let header = bytes.get(..4).ok_or("vector shorter than its header")?;
+  let dim = usize::from(u16::from_be_bytes([header[0], header[1]]));
+  let body = &bytes[4..];
+  if body.len() != dim * 4 {
+    return Err(format!("vector of {dim} dimensions has {} data bytes", body.len()).into());
+  }
+  Ok(
+    body
+      .as_chunks::<4>()
+      .0
+      .iter()
+      .map(|c| f32::from_be_bytes(*c))
+      .collect(),
+  )
+}
+
+fn parse_vector(text: &str) -> Result<Vec<f32>, BoxDynError> {
+  let inner = text
+    .trim()
+    .strip_prefix('[')
+    .and_then(|t| t.strip_suffix(']'))
+    .ok_or_else(|| format!("`{text}` is not a vector"))?;
+  if inner.trim().is_empty() {
+    return Ok(Vec::new());
+  }
+  inner
+    .split(',')
+    .map(|x| x.trim().parse::<f32>().map_err(Into::into))
+    .collect()
 }
 
 /// How a column's non-NULL values decode.
@@ -92,11 +207,42 @@ enum Kind {
   Time,
   Decimal,
   Json,
+  /// A one-dimensional array of this element type.
+  Array(SqlType),
+  /// pgvector's `vector`.
+  Vector,
+}
+
+/// The element type of a pg array type name (`INT4[]` → `I32`).
+fn array_element(name: &str) -> Option<SqlType> {
+  // Built-in element types sqlx decodes as arrays (no enum or citext arrays).
+  Some(match name.strip_suffix("[]")? {
+    "BOOL" => SqlType::Bool,
+    "INT2" => SqlType::I16,
+    "INT4" => SqlType::I32,
+    "INT8" => SqlType::I64,
+    "FLOAT4" => SqlType::F32,
+    "FLOAT8" => SqlType::F64,
+    "TEXT" | "VARCHAR" | "BPCHAR" | "NAME" => SqlType::Text,
+    "BYTEA" => SqlType::Bytes,
+    "UUID" => SqlType::Uuid,
+    "TIMESTAMPTZ" => SqlType::Timestamp,
+    "TIMESTAMP" => SqlType::DateTime,
+    "DATE" => SqlType::Date,
+    "TIME" => SqlType::Time,
+    "NUMERIC" => SqlType::Decimal,
+    "JSON" | "JSONB" => SqlType::Json,
+    _ => return None,
+  })
 }
 
 /// The decoding and portable type of a pg column type, or `None` when it has none.
 fn kind_of(ty: &PgTypeInfo) -> Option<(Kind, SqlType)> {
+  if let Some(element) = array_element(ty.name()) {
+    return Some((Kind::Array(element), SqlType::Array));
+  }
   Some(match ty.name() {
+    "vector" => (Kind::Vector, SqlType::Vector),
     "BOOL" => (Kind::Bool, SqlType::Bool),
     "INT2" => (Kind::I16, SqlType::I16),
     "INT4" => (Kind::I32, SqlType::I32),
@@ -187,7 +333,48 @@ fn decode(row: &PgRow, i: usize, kind: Kind) -> Result<SqlValue, String> {
     Kind::Time => SqlValue::Time(decode_as::<PgTime>(row, i)?.0),
     Kind::Decimal => SqlValue::Decimal(row.try_get(i).map_err(err)?),
     Kind::Json => SqlValue::Json(row.try_get(i).map_err(err)?),
+    Kind::Array(element) => SqlValue::Array(decode_array(row, i, element)?),
+    Kind::Vector => SqlValue::Vector(decode_as::<PgVector>(row, i)?.0),
   })
+}
+
+/// Column `i` (not NULL), a one-dimensional array of `element` items.
+fn decode_array(row: &PgRow, i: usize, element: SqlType) -> Result<SqlArray, String> {
+  fn items<T>(row: &PgRow, i: usize, wrap: impl Fn(T) -> SqlValue) -> Result<Vec<SqlValue>, String>
+  where
+    Vec<Option<T>>: for<'r> Decode<'r, Postgres> + sqlx::Type<Postgres>,
+  {
+    // The column's array type was matched by name; decode without sqlx's compatibility check,
+    // which does not know every alias (`VARCHAR[]` as text items).
+    let values: Vec<Option<T>> = row.try_get_unchecked(i).map_err(|e| e.to_string())?;
+    Ok(
+      values
+        .into_iter()
+        .map(|v| v.map_or(SqlValue::Null, &wrap))
+        .collect(),
+    )
+  }
+  let items = match element {
+    SqlType::Bool => items::<bool>(row, i, SqlValue::Bool)?,
+    SqlType::I16 => items::<i16>(row, i, SqlValue::I16)?,
+    SqlType::I32 => items::<i32>(row, i, SqlValue::I32)?,
+    SqlType::I64 => items::<i64>(row, i, SqlValue::I64)?,
+    SqlType::F32 => items::<f32>(row, i, SqlValue::F32)?,
+    SqlType::F64 => items::<f64>(row, i, SqlValue::F64)?,
+    SqlType::Text => items::<String>(row, i, SqlValue::Text)?,
+    SqlType::Bytes => items::<Vec<u8>>(row, i, SqlValue::Bytes)?,
+    SqlType::Uuid => items::<uuid::Uuid>(row, i, SqlValue::Uuid)?,
+    SqlType::Timestamp => items::<PgTimestamp>(row, i, |t| SqlValue::Timestamp(t.0))?,
+    SqlType::DateTime => items::<PgDateTime>(row, i, |t| SqlValue::DateTime(t.0))?,
+    SqlType::Date => items::<PgDate>(row, i, |t| SqlValue::Date(t.0))?,
+    SqlType::Time => items::<PgTime>(row, i, |t| SqlValue::Time(t.0))?,
+    SqlType::Decimal => items::<rust_decimal::Decimal>(row, i, SqlValue::Decimal)?,
+    SqlType::Json => {
+      items::<sqlx::types::Json<serde_json::Value>>(row, i, |j| SqlValue::Json(j.0))?
+    }
+    other => return Err(format!("arrays of {other:?} are not decoded")),
+  };
+  SqlArray::new(element, items).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -241,7 +428,7 @@ mod tests {
       assert_eq!(kind_of(&ty), Some((kind, sql_type)), "{name}");
     }
     // Unresolved (declared by name, no OID) and unsupported types have no kind.
-    for name in ["INTERVAL", "INT4[]", "my_enum"] {
+    for name in ["INTERVAL", "INTERVAL[]", "my_enum"] {
       assert_eq!(kind_of(&PgTypeInfo::with_name(name)), None, "{name}");
     }
   }

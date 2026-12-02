@@ -312,3 +312,64 @@ fn migrator_and_ensure_schema_agree() {
   );
   assert_eq!(state, [JobState::Cancelled.as_str()]);
 }
+
+/// `with_notify` + `listen` (feature `pg-notify`, 0.13.1 e11): a worker polling every 30 s on
+/// one queue handle runs a job enqueued through another handle (another process, as far as the
+/// in-process wake-up is concerned) within a second, woken by `NOTIFY id_effect_jobs`.
+#[cfg(feature = "pg-notify")]
+#[test]
+fn a_notified_enqueue_wakes_a_listening_worker_in_another_process() {
+  let test = "notified_enqueue_wakes_listening_worker";
+  let Some(db) = Db::new(test) else {
+    return;
+  };
+  let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+  let flag = Arc::clone(&ran);
+  let registry = JobRegistry::<JobQueueEnv>::new()
+    .register::<Task, SqlError>(move |_, _| {
+      flag.store(true, std::sync::atomic::Ordering::SeqCst);
+      id_effect::succeed(())
+    })
+    .unwrap();
+  let worker_queue = PgJobQueue::new(db.client.clone());
+  let client = db.client.clone();
+  let feed = db.rt.block_on({
+    let worker_queue = worker_queue.clone();
+    async move { worker_queue.listen(&client) }
+  });
+  let config = WorkerConfig {
+    id: WorkerId::new("listener"),
+    poll_interval: Duration::from_secs(30),
+    ..WorkerConfig::default()
+  };
+  let worker = Worker::new(registry)
+    .queue("default", 1)
+    .with_config(config);
+  let handle = db.rt.fork(
+    worker
+      .run()
+      .provide_all(hlist![JobQueueService::new(worker_queue)]),
+  );
+  // Let the worker finish its first (empty) poll and go idle, and the listener connect.
+  std::thread::sleep(Duration::from_millis(500));
+
+  let sender = PgJobQueue::new(db.client.clone()).with_notify();
+  let enqueued = Instant::now();
+  db.run(sender.enqueue(Task { n: 1 }, JobOptions::new()));
+  let deadline = enqueued + Duration::from_secs(10);
+  while !ran.load(std::sync::atomic::Ordering::SeqCst) && Instant::now() < deadline {
+    std::thread::sleep(Duration::from_millis(10));
+  }
+  let took = enqueued.elapsed();
+  handle.interrupt_now();
+  let _ = db.rt.block_on(handle.join_future());
+  drop(feed);
+  assert!(
+    ran.load(std::sync::atomic::Ordering::SeqCst),
+    "the job never ran"
+  );
+  assert!(
+    took < Duration::from_secs(1),
+    "woken after {took:?}, not by the poll"
+  );
+}

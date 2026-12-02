@@ -107,30 +107,25 @@ where
   W: Clone + Send + Sync,
   F: Fn(V) -> W + Send + Sync,
 {
+  #[cfg(feature = "parallel")]
   use rayon::prelude::*;
-  use std::sync::Arc;
 
   let pairs: Vec<(K, V)> = map.into_iter().collect();
-  let len = pairs.len();
-  let f = Arc::new(f);
-  if id_effect::compute::should_parallelize(len) {
-    let f = Arc::clone(&f);
-    id_effect::compute::install_parallel(|| {
-      from_iter(
-        pairs
-          .into_par_iter()
-          .map(|(k, v)| (k, f(v)))
-          .collect::<Vec<(K, W)>>(),
-      )
-    })
-  } else {
-    from_iter(
+  par_or_serial!(
+    pairs.len(),
+    par: from_iter(
+      pairs
+        .into_par_iter()
+        .map(|(k, v)| (k, f(v)))
+        .collect::<Vec<(K, W)>>(),
+    ),
+    serial: from_iter(
       pairs
         .into_iter()
         .map(|(k, v)| (k, f(v)))
         .collect::<Vec<(K, W)>>(),
-    )
-  }
+    ),
+  )
 }
 
 /// Maps every value sequentially (`FnMut`).
@@ -152,30 +147,25 @@ where
   V: Clone + Send + Sync,
   F: Fn(&K, &V) -> bool + Send + Sync,
 {
+  #[cfg(feature = "parallel")]
   use rayon::prelude::*;
-  use std::sync::Arc;
 
   let pairs: Vec<(K, V)> = map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-  let len = pairs.len();
-  let pred = Arc::new(pred);
-  if id_effect::compute::should_parallelize(len) {
-    let pred = Arc::clone(&pred);
-    id_effect::compute::install_parallel(|| {
-      from_iter(
-        pairs
-          .into_par_iter()
-          .filter(|(k, v)| pred(k, v))
-          .collect::<Vec<(K, V)>>(),
-      )
-    })
-  } else {
-    from_iter(
+  par_or_serial!(
+    pairs.len(),
+    par: from_iter(
+      pairs
+        .into_par_iter()
+        .filter(|(k, v)| pred(k, v))
+        .collect::<Vec<(K, V)>>(),
+    ),
+    serial: from_iter(
       pairs
         .into_iter()
         .filter(|(k, v)| pred(k, v))
         .collect::<Vec<(K, V)>>(),
-    )
-  }
+    ),
+  )
 }
 
 /// Keeps entries where `pred` holds, sequentially.

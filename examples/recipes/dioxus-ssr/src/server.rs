@@ -4,11 +4,13 @@
 //! - `GET /pkg/{*file}` — the wasm bundle the page's module script loads (**public**);
 //! - `GET /recipe.css` — the stylesheet (**public**);
 //! - `POST /rpc` — the [`Notes`](crate::rpc::Notes) procedures (**guarded** by
-//!   [`ServiceToken`](crate::rpc::ServiceToken));
+//!   [`ServiceToken`](crate::rpc::ServiceToken)) and the read-only
+//!   [`NotesFeed`](crate::feed::NotesFeed) procedure the browser calls (**public**);
 //!
 //! behind `SecurityLayer::recommended`: CSRF on every unsafe method (the page's server-side RPC
-//! calls carry a bearer token and no cookie, so `csrf_exempt_bearer` lets exactly those through),
-//! the recommended security headers, and a nonce CSP whose nonce is on every script of the page.
+//! calls carry a bearer token and no cookie, so `csrf_exempt_bearer` lets exactly those through;
+//! the browser's calls echo the page's CSRF token, rendered into a `<meta>` tag), the
+//! recommended security headers, and a nonce CSP whose nonce is on every script of the page.
 //! Anything else is a `404` (the typed router's deny-by-default layer). No `dangerous_*` opt-out
 //! is taken, and no Dioxus server function is registered: `serve_dioxus_application` (which
 //! would add a catch-all fallback and the server-function routes) is deliberately not used.
@@ -27,15 +29,16 @@ use dioxus::server::{FullstackState, ServeConfig};
 use id_effect::{DynEnv, HNil};
 use id_effect_axum::route::{Endpoint, Public, RouteInfo, Router};
 use id_effect_axum::server::security::{
-  ContentSecurityPolicy, CookieKey, CspNonce, SecurityError, SecurityLayer,
+  ContentSecurityPolicy, CookieKey, CspNonce, CsrfToken, SecurityError, SecurityLayer,
 };
 use id_effect_axum::{ConnectionLimits, run_with_env, serve_dir, serve_listener};
 use id_effect_config::SecretString;
 use id_effect_platform::http::{HttpClientConfig, HttpClientService, ReqwestHttpClient};
-use id_effect_rpc::RpcClient;
 use id_effect_rpc::service::{HttpHeaderError, HttpTransport};
+use id_effect_rpc::{RpcClient, RpcGroup, RpcServer};
 
 use crate::app::{App, NOTES_UNAVAILABLE, NotesView};
+use crate::feed::{CSRF_META, NotesFeedService};
 use crate::rpc::{ExpectedToken, NoteStore, NotesClient, NotesService};
 
 /// The wasm-bindgen output name: `/pkg/dioxus_recipe.js` and `/pkg/dioxus_recipe_bg.wasm`.
@@ -180,15 +183,16 @@ impl PageRenderer {
     }
   }
 
-  /// Render the page for `request` and wrap it in the document, every script carrying `nonce`.
-  pub async fn render(&self, nonce: CspNonce, request: Request) -> Response {
+  /// Render the page for `request` and wrap it in the document, every script carrying `nonce`
+  /// and the session's `csrf` token in the page for the browser's own RPC calls.
+  pub async fn render(&self, nonce: CspNonce, csrf: CsrfToken, request: Request) -> Response {
     let rendered = FullstackState::render_handler(State(self.state.clone()), request).await;
     let (parts, body) = rendered.into_parts();
     let html = match axum::body::to_bytes(body, MAX_PAGE_BYTES).await {
       Ok(bytes) if parts.status.is_success() => String::from_utf8(bytes.to_vec()).ok(),
       _ => None,
     };
-    match html.and_then(|html| document(&html, nonce.as_str())) {
+    match html.and_then(|html| document(&html, nonce.as_str(), csrf.as_str())) {
       Some(page) => (
         [(
           header::CONTENT_TYPE,
@@ -205,16 +209,18 @@ impl PageRenderer {
   }
 }
 
-/// The HTML document around what Dioxus rendered: our `<head>` (title, stylesheet) and the
-/// rendered `<body>` content — `<div id="main">` with the pre-rendered app, the hydration data
+/// The HTML document around what Dioxus rendered: our `<head>` (title, stylesheet, the CSRF
+/// token as `<meta name="csrf-token">`, which the browser echoes on its `NotesFeed` calls) and
+/// the rendered `<body>` content — `<div id="main">` with the pre-rendered app, the hydration data
 /// script and Dioxus's streaming bootstrap — followed by the module script that loads
 /// `/pkg/dioxus_recipe.js` and its wasm and calls [`crate::hydrate`].
 ///
 /// dioxus-server 0.7 writes its two inline scripts without a nonce attribute and has no hook to
 /// add one, so every `<script` start tag of the rendered fragment gets this response's nonce.
 /// Untrusted text cannot forge such a tag: Dioxus escapes `<` in text and attribute values.
+/// `csrf_token` is the masked token (base64url, so it needs no escaping in the attribute).
 /// `None` when `rendered` is not a whole document.
-pub fn document(rendered: &str, nonce: &str) -> Option<String> {
+pub fn document(rendered: &str, nonce: &str, csrf_token: &str) -> Option<String> {
   let head = between(rendered, "<head>", "</head>")?;
   let body = between(rendered, "<body>", "</body>")?;
   let nonce_attr = format!(" nonce=\"{nonce}\"");
@@ -223,6 +229,7 @@ pub fn document(rendered: &str, nonce: &str) -> Option<String> {
     "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n\
      <meta charset=\"utf-8\" />\n\
      <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n\
+     <meta name=\"{CSRF_META}\" content=\"{csrf_token}\" />\n\
      <title>{TITLE}</title>\n\
      <link rel=\"stylesheet\" href=\"{STYLESHEET_PATH}\" />\n\
      {head}\n</head>\n<body>\n{body}\n\
@@ -241,15 +248,21 @@ fn between<'a>(html: &'a str, open: &str, close: &str) -> Option<&'a str> {
   (start <= end).then(|| &html[start..end])
 }
 
-/// The typed routes (before the security layer): pages and assets public, the RPC procedures
-/// guarded. Exposed so tests can read its access report.
+/// The typed routes (before the security layer): pages and assets public, the `Notes`
+/// procedures guarded, the read-only `NotesFeed` procedure public. Exposed so tests can read its
+/// access report.
 pub fn routes(config: &RecipeConfig, store: NoteStore, api: NotesApi) -> Router<DynEnv> {
   let renderer = PageRenderer::new(api);
-  let page = move |nonce: CspNonce, request: Request| {
+  let page = move |nonce: CspNonce, csrf: CsrfToken, request: Request| {
     let renderer = renderer.clone();
-    async move { renderer.render(nonce, request).await }
+    async move { renderer.render(nonce, csrf, request).await }
   };
-  NotesService::mount(Router::new(), store)
+  // Both services in one group, served under one `POST /rpc`.
+  let mut group = RpcGroup::new();
+  NotesService::register(&mut group, store.clone());
+  NotesFeedService::register(&mut group, store);
+  RpcServer::new(group)
+    .mount(Router::new())
     .route(public(Method::GET, "/", get(page)))
     .route(public(
       Method::GET,

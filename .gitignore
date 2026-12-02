@@ -73,6 +73,8 @@ Thumbs.db
 \!logs/.gitkeep
 config.json
 config.toml
+# The workspace build config (wasm32 test runner) is shared, not a local secret.
+!/.cargo/config.toml
 config.yaml
 crates/forge-cli/templates/**/target/
 crates/id_effect/book/book/

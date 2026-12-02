@@ -8,6 +8,7 @@
 //! generator instead of FIFO, so one seed is one reproducible interleaving of the ready fibers;
 //! [`explore_interleavings`] runs a test under many seeds and reports the first failing one.
 
+use crate::time::Instant;
 use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
@@ -19,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::random::splitmix64;
 use crate::runtime::{BoxFuture, Executor, LocalBoxFuture, NotLocal};

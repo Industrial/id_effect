@@ -24,11 +24,11 @@ platform = ["dep:id_effect_platform"]
 sql = ["dep:id_effect_sql"]
 
 [dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0" }
-id_effect_logger = { path = "../id_effect_logger", version = "0.13.0" }
-id_effect_config = { path = "../id_effect_config", version = "0.13.0", optional = true }
-id_effect_platform = { path = "../id_effect_platform", version = "0.13.0", optional = true }
-id_effect_sql = { path = "../id_effect_sql", version = "0.13.0", optional = true }
+id_effect = { path = "../id_effect", version = "0.13.1" }
+id_effect_logger = { path = "../id_effect_logger", version = "0.13.1" }
+id_effect_config = { path = "../id_effect_config", version = "0.13.1", optional = true }
+id_effect_platform = { path = "../id_effect_platform", version = "0.13.1", optional = true }
+id_effect_sql = { path = "../id_effect_sql", version = "0.13.1", optional = true }
 opentelemetry = { version = "0.32", default-features = false, features = [
   "trace",
   "metrics",
@@ -85,3 +85,5 @@ tokio = { version = "1.50.0", features = [
 [package.metadata.id_effect]
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh
 tier = "integration"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

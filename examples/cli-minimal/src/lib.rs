@@ -1,5 +1,12 @@
 //! Effect + config environment for the `cli_minimal` example (see mdBook CLI chapter).
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "cli_minimal is native-only: it is a terminal program on tokio. In the browser, see \
+   examples/wasm-counter."
+);
+
 use id_effect::Cause;
 use id_effect::Effect;
 use id_effect_config::{Config, ConfigEnv, ConfigError, MapConfigProvider, Secret, config_env};

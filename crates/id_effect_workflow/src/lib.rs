@@ -246,6 +246,13 @@
 
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_workflow is native-only: it journals workflows in a database through a native \
+   driver. In the browser, call the server through id_effect_rpc_client."
+);
+
 mod activity;
 mod engine;
 mod error;

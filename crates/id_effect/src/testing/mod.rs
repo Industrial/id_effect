@@ -8,6 +8,8 @@ pub use test_random::*;
 
 // Exit/Cause assertions, `run_test`, golden files; the `proptest` feature adds `property`.
 mod assert;
+// Not glob re-exported: its check names are for the suite's runners only.
+pub mod conformance;
 mod golden;
 #[cfg(feature = "proptest")]
 pub mod property;

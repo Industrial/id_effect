@@ -626,6 +626,8 @@ fn key_to_json(v: &SqlValue) -> Result<serde_json::Value, PageCursorError> {
     SqlValue::Decimal(d) => pair("dec", json!(d.to_string())),
     SqlValue::Null => refused("NULL"),
     SqlValue::Json(_) => refused("JSON"),
+    SqlValue::Array(_) => refused("array"),
+    SqlValue::Vector(_) => refused("vector"),
   }
 }
 

@@ -1,6 +1,6 @@
 //! AI client errors.
 
-use id_effect_platform::error::HttpError;
+use id_effect_platform_core::error::HttpError;
 use thiserror::Error;
 
 /// Upper bound on the upstream detail kept in an error (bytes, cut at a character boundary): a
@@ -89,6 +89,7 @@ impl From<HttpError> for AiError {
         max: max as u64,
       },
       HttpError::InvalidRequest(reason) if reason.contains("SSRF policy") => Self::Blocked(reason),
+      #[cfg(feature = "native")]
       HttpError::Reqwest(e) if e.is_timeout() => Self::Timeout,
       other => Self::Upstream(truncate_detail(format!("http: {other}"))),
     }

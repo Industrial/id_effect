@@ -361,9 +361,10 @@ impl<B, E> Drop for BindFuture<B, E> {
 
 #[cfg(test)]
 mod tests {
+  use crate::time::Instant;
   use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
   use std::sync::mpsc;
-  use std::time::{Duration, Instant};
+  use std::time::Duration;
 
   use super::*;
   use crate::capability::{HCons, HNil};

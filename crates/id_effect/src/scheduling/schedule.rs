@@ -64,6 +64,7 @@
 //! assert_eq!(tries.load(Ordering::SeqCst), 3);
 //! ```
 
+use crate::time::Instant;
 use std::any::Any;
 use std::fmt;
 use std::future::ready;
@@ -71,7 +72,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::marker::PhantomData;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::kernel::{Ctx, Effect, fail, sleep, succeed, suspend};
 

@@ -6,12 +6,12 @@
 //! deregisters itself, and a [`Permit`] is an RAII guard: an interrupt that drops it at any
 //! instruction boundary gives the capacity back.
 
+use crate::time::Instant;
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
-use std::time::Instant;
 
 use crate::capability::HNil;
 use crate::failure::Cause;

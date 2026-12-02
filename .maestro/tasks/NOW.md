@@ -1,10 +1,14 @@
 # NOW
-Updated: 2026-10-24T12:06:04.122Z
+Updated: 2026-11-21T04:30:50.604Z
 
-## In flight (0)
-None.
+## In flight (1)
+### tsk-mwpgm5al-m7jjto . Core runtime split: no tokio in id_effect, executor moves to id_effect_tokio
+State: claimed
+Owner: claude-r131 (claimed 0s ago)
+Mission: pln-mwpglt7s-hw7xw7
 
-## Ready to pick up (42)
+
+## Ready to pick up (54)
 ### tsk-mvhf59ri-gcmaue . W0: ADR 0015 Breadth batteries + PLAN-OF-PLANS restatement
 Mission: pln-mvhf4op9-yl99n0
 Spec: .maestro/specs/releases/0.13/r13-t0-adr0015.md
@@ -25,7 +29,7 @@ Spec: .maestro/specs/releases/0.13/r13-f-any-env.md
 Mission: pln-mvhf4op9-yl99n0
 Spec: .maestro/specs/releases/0.13/r13-e9-5-views.md
 
-(and 37 more)
+(and 49 more)
 
 
 ## Ready to ship (0)

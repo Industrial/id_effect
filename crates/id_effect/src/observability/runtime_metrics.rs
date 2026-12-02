@@ -70,9 +70,10 @@ pub fn snapshot() -> Vec<MetricPair> {
 
 #[cfg(test)]
 mod tests {
+  use crate::time::Instant;
   use std::sync::Arc;
   use std::sync::atomic::AtomicUsize;
-  use std::time::{Duration, Instant};
+  use std::time::Duration;
 
   use super::*;
   use crate::{HNil, Never, Runtime, sleep, sync};

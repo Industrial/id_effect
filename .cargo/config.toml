@@ -1,0 +1,6 @@
+# 0.13.1 (ADR 0017 Q4): `cargo test --target wasm32-unknown-unknown` runs the tests in a browser
+# through wasm-bindgen-test-runner (devenv supplies it at the locked wasm-bindgen version, plus
+# chromedriver/geckodriver). Pick the browser with CHROMEDRIVER=… or GECKODRIVER=…; headless
+# unless NO_HEADLESS=1.
+[target.wasm32-unknown-unknown]
+runner = "scripts/wasm-test-runner.sh"

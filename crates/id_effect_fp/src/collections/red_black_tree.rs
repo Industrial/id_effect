@@ -3,6 +3,7 @@
 //! Effect.ts “red-black” style duplicate-key semantics without exposing a separate RBT implementation.
 
 use im::OrdMap;
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use std::borrow::Borrow;
 use std::cmp::Ordering;
@@ -94,11 +95,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
     V: Clone + Send + Sync,
   {
     let serial = self.greater_than_serial(bound);
-    id_effect::compute::parallel_if_profitable(
-      serial.len(),
-      || serial,
-      || self.greater_than_parallel(bound),
-    )
+    par_or_serial!(serial.len(), par: self.greater_than_parallel(bound), serial: serial)
   }
 
   /// Like [`Self::greater_than`], sequentially.
@@ -118,6 +115,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
       .collect()
   }
 
+  #[cfg(feature = "parallel")]
   fn greater_than_parallel<Q>(&self, bound: &Q) -> Vec<(K, V)>
   where
     Q: Ord + ?Sized + Sync,
@@ -147,11 +145,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
     V: Clone + Send + Sync,
   {
     let serial = self.less_than_serial(bound);
-    id_effect::compute::parallel_if_profitable(
-      serial.len(),
-      || serial,
-      || self.less_than_parallel(bound),
-    )
+    par_or_serial!(serial.len(), par: self.less_than_parallel(bound), serial: serial)
   }
 
   /// Like [`Self::less_than`], sequentially.
@@ -171,6 +165,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
       .collect()
   }
 
+  #[cfg(feature = "parallel")]
   fn less_than_parallel<Q>(&self, bound: &Q) -> Vec<(K, V)>
   where
     Q: Ord + ?Sized + Sync,
@@ -213,11 +208,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
     V: Send + Sync,
   {
     let serial = self.size_serial();
-    if id_effect::compute::should_parallelize(serial) {
-      id_effect::compute::install_parallel(|| self.size_parallel())
-    } else {
-      serial
-    }
+    par_or_serial!(serial, par: self.size_parallel(), serial: serial)
   }
 
   #[inline]
@@ -226,6 +217,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
     self.inner.values().map(Vec::len).sum()
   }
 
+  #[cfg(feature = "parallel")]
   fn size_parallel(&self) -> usize {
     self
       .inner
@@ -243,7 +235,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
     V: Send + Sync + Clone,
   {
     let serial = self.entries_serial();
-    id_effect::compute::parallel_if_profitable(serial.len(), || serial, || self.entries_parallel())
+    par_or_serial!(serial.len(), par: self.entries_parallel(), serial: serial)
   }
 
   /// All pairs, sequentially.
@@ -258,6 +250,7 @@ impl<K: Ord + Clone, V: Clone> RedBlackTree<K, V> {
       .collect()
   }
 
+  #[cfg(feature = "parallel")]
   fn entries_parallel(&self) -> Vec<(K, V)>
   where
     K: Send + Sync + Clone,

@@ -35,6 +35,9 @@ projects:
   id_effect_workflow: crates/id_effect_workflow
   id_effect_rpc: crates/id_effect_rpc
   id_effect_rpc_macros: crates/id_effect_rpc_macros
+  id_effect_rpc_core: crates/id_effect_rpc_core
+  id_effect_rpc_client: crates/id_effect_rpc_client
+  id_effect_rpc_server: crates/id_effect_rpc_server
   ledger: examples/reference/ledger
   relay: examples/reference/relay
 vcs:

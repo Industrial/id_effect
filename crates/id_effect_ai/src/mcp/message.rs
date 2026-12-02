@@ -341,9 +341,32 @@ pub fn decode_message_with_limit(bytes: &[u8], max_bytes: usize) -> Result<Messa
   message_from_json(value)
 }
 
+/// The prefix of the object keys serde_json reserves for its `raw_value` and
+/// `arbitrary_precision` tokens (`$serde_json::private::RawValue`, …). A `Value` holding such a
+/// key serializes as invalid JSON (the token's string is written raw), so a peer could make our
+/// own re-encoding of its message unparseable. Found by the `mcp_jsonrpc_message` fuzz target.
+const SERDE_PRIVATE_KEY_PREFIX: &str = "$serde_json::private::";
+
+/// Whether any object in `value` has a key in serde_json's private namespace. The depth is
+/// bounded by serde_json's parser (128 levels).
+fn has_serde_private_key(value: &Value) -> bool {
+  match value {
+    Value::Object(map) => map
+      .iter()
+      .any(|(k, v)| k.starts_with(SERDE_PRIVATE_KEY_PREFIX) || has_serde_private_key(v)),
+    Value::Array(items) => items.iter().any(has_serde_private_key),
+    _ => false,
+  }
+}
+
 /// Classifies a parsed JSON value as a message.
 pub(crate) fn message_from_json(value: Value) -> Result<Message, DecodeError> {
   let invalid = |why: &str| DecodeError::Invalid(why.to_owned());
+  if has_serde_private_key(&value) {
+    return Err(invalid(
+      "an object key starts with `$serde_json::private::`",
+    ));
+  }
   let Value::Object(mut obj) = value else {
     return Err(invalid(if value.is_array() {
       "batches are not supported"
@@ -389,6 +412,28 @@ pub(crate) fn message_from_json(value: Value) -> Result<Message, DecodeError> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// The `mcp_jsonrpc_message` fuzz crash (CI, 2026-12-02): a key in serde_json's private
+  /// namespace made the message's own encoding invalid JSON. Such messages are refused now.
+  #[test]
+  fn serde_private_keys_are_refused_anywhere() {
+    for text in [
+      r#"{"jsonrpc":"2.0","id":1,"method":"m","params":{"$serde_json::private::RawValue":"0E1"}}"#,
+      r#"{"jsonrpc":"2.0","id":1,"result":[{"a":{"$serde_json::private::Number":"1"}}]}"#,
+    ] {
+      assert!(
+        matches!(
+          decode_message(text.as_bytes()),
+          Err(DecodeError::Invalid(_))
+        ),
+        "{text}"
+      );
+    }
+    // An ordinary `$`-prefixed key is fine, and round-trips.
+    let ok =
+      decode_message(br#"{"jsonrpc":"2.0","id":1,"method":"m","params":{"$ref":"x"}}"#).unwrap();
+    assert_eq!(decode_message(ok.to_text().as_bytes()).unwrap(), ok);
+  }
 
   #[test]
   fn requests_notifications_and_responses_round_trip() {

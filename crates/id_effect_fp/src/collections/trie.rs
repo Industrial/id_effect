@@ -1,5 +1,6 @@
 //! String-key trie (prefix tree).
 
+#[cfg(feature = "parallel")]
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -107,10 +108,8 @@ impl<V> Trie<V> {
   where
     V: Sync,
   {
-    use id_effect::compute::parallel_if_profitable;
-
     let serial = Self::count_nodes(&self.root);
-    parallel_if_profitable(serial, || serial, || Self::count_nodes_par(&self.root))
+    par_or_serial!(serial, par: Self::count_nodes_par(&self.root), serial: serial)
   }
 
   /// Count of stored keys sequentially.
@@ -123,6 +122,7 @@ impl<V> Trie<V> {
     here + node.children.values().map(Self::count_nodes).sum::<usize>()
   }
 
+  #[cfg(feature = "parallel")]
   fn count_nodes_par(node: &Node<V>) -> usize
   where
     V: Sync,

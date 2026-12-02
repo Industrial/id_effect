@@ -57,6 +57,12 @@ pub(super) fn bind_query<'q>(
       SqlValue::Time(v) => query.bind(time_to_wire(*v).map_err(out_of_range)?),
       SqlValue::Decimal(v) => query.bind(*v),
       SqlValue::Json(v) => query.bind(sqlx::types::Json(v.clone())),
+      SqlValue::Array(_) | SqlValue::Vector(_) => {
+        return Err(SqlError::Unsupported(format!(
+          "parameter ${}: arrays and vectors are PostgreSQL values; MySQL has neither",
+          i + 1
+        )));
+      }
     };
   }
   Ok(query)

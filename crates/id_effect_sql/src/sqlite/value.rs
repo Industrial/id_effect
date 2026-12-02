@@ -43,6 +43,12 @@ pub(super) fn bind_query<'q>(
       SqlValue::Time(v) => query.bind(time_text(*v)),
       SqlValue::Decimal(v) => query.bind(v.to_string()),
       SqlValue::Json(v) => query.bind(v.to_string()),
+      SqlValue::Array(_) | SqlValue::Vector(_) => {
+        return Err(SqlError::Unsupported(format!(
+          "parameter ${}: arrays and vectors are PostgreSQL values; SQLite has neither",
+          i + 1
+        )));
+      }
     };
   }
   Ok(query)

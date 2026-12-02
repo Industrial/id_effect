@@ -13,6 +13,7 @@ pub const POSTGRES_PORT: u16 = 5432;
 /// is left behind. Ready once `pg_isready` answers over TCP (after the image's init scripts).
 #[derive(Clone, Debug)]
 pub struct Postgres {
+  repository: String,
   tag: String,
   user: String,
   password: String,
@@ -30,12 +31,35 @@ impl Postgres {
   /// `postgres:17-alpine`, user/password/database `postgres`.
   pub fn new() -> Self {
     Self {
+      repository: "postgres".into(),
       tag: "17-alpine".into(),
       user: "postgres".into(),
       password: "postgres".into(),
       database: "postgres".into(),
       ready_timeout: DEFAULT_READY_TIMEOUT,
     }
+  }
+
+  /// PostgreSQL with the pgvector extension available (`pgvector/pgvector:pg17`). Run
+  /// `CREATE EXTENSION IF NOT EXISTS vector` (in a migration) before using `vector` columns.
+  pub fn pgvector() -> Self {
+    Self::new().repository("pgvector/pgvector").tag("pg17")
+  }
+
+  /// PostgreSQL with TimescaleDB preloaded (`timescale/timescaledb:latest-pg17`). Run
+  /// `CREATE EXTENSION IF NOT EXISTS timescaledb` before creating hypertables.
+  pub fn timescaledb() -> Self {
+    Self::new()
+      .repository("timescale/timescaledb")
+      .tag("latest-pg17")
+  }
+
+  /// The image repository (default `postgres`): any image with the official image's entrypoint
+  /// and `POSTGRES_*` variables, such as the [`pgvector`](Self::pgvector) and
+  /// [`timescaledb`](Self::timescaledb) presets.
+  pub fn repository(mut self, repository: impl Into<String>) -> Self {
+    self.repository = repository.into();
+    self
   }
 
   /// The image tag.
@@ -73,7 +97,7 @@ impl ContainerImage for Postgres {
   type Running = PostgresContainer;
 
   fn spec(&self) -> ContainerSpec {
-    ContainerSpec::new("postgres", &self.tag)
+    ContainerSpec::new(&self.repository, &self.tag)
       .port(POSTGRES_PORT)
       .env("POSTGRES_USER", &self.user)
       .env("POSTGRES_PASSWORD", &self.password)
@@ -244,5 +268,25 @@ mod tests {
       .spec();
     assert_eq!(spec.image(), "postgres:16-alpine");
     assert_eq!(spec.ports(), [POSTGRES_PORT]);
+  }
+
+  #[test]
+  fn extension_presets_name_their_images() {
+    assert_eq!(
+      Postgres::pgvector().spec().image(),
+      "pgvector/pgvector:pg17"
+    );
+    assert_eq!(
+      Postgres::timescaledb().spec().image(),
+      "timescale/timescaledb:latest-pg17"
+    );
+    assert_eq!(
+      Postgres::new()
+        .repository("custom/pg")
+        .tag("x")
+        .spec()
+        .image(),
+      "custom/pg:x"
+    );
   }
 }

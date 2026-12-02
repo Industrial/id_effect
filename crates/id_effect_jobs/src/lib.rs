@@ -84,6 +84,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_jobs is native-only: its workers poll a PostgreSQL queue through a native driver. \
+   In the browser, call the server through id_effect_rpc_client."
+);
+
 use std::fmt;
 use std::str::FromStr;
 
@@ -109,7 +116,7 @@ pub use job::{
   default_retry, retry_delay,
 };
 pub use memory::{MemoryJobQueue, memory_job_queue_layer};
-pub use pg::{PgJobQueue, enqueue_in, migrator, pg_job_queue_layer};
+pub use pg::{NOTIFY_CHANNEL, PgJobQueue, enqueue_in, migrator, pg_job_queue_layer};
 pub use queue::{
   Claimed, Enqueued, Fenced, JobError, JobFilter, JobOptions, JobQueue, JobQueueEnv, JobQueueExt,
   JobQueueService, JobRecord, JobStore, NewJob, QueueStats, RunAt, WakeSignal, enqueue,

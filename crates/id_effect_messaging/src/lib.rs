@@ -88,6 +88,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_messaging is native-only: it needs broker connections and the SQL outbox. In the \
+   browser, call the server through id_effect_rpc_client."
+);
+
 mod broker;
 mod delivery;
 mod inbox;

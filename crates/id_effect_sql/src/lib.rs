@@ -86,7 +86,9 @@ pub use from_row::{FromRow, query_as, query_one_as, query_opt_as};
 pub use id_effect_proc_macro::FromRow;
 pub use raw::{RawSql, RawSqlCapability, RawSqlEnv, Sql, execute_raw, query_raw};
 pub use row::{ColumnIndex, SqlColumn, SqlRow};
-pub use value::{FromSqlValue, Json, SqlType, SqlValue, ToSqlValue, ValueError};
+pub use value::{
+  FromSqlValue, Json, SqlArray, SqlElement, SqlType, SqlValue, ToSqlValue, ValueError, Vector,
+};
 
 pub use transaction::{
   SqlTransaction, SqlTransactionEnv, SqlTransactionService, transaction, transaction_layer,

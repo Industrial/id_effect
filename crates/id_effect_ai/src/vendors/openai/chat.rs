@@ -10,24 +10,31 @@
 //! [`ChatRole::Tool`] message as `role: "tool"` with its `tool_call_id`. A reply's
 //! `message.tool_calls` become [`ToolCall`]s; arguments that are not valid JSON are kept as a
 //! JSON string, which no object schema decodes, so the call is refused rather than guessed.
+//!
+//! Request options: [`ChatRequest::tool_choice`] is sent as `tool_choice` (`auto`, `none`,
+//! `required`, or a named function; only with tools), [`ChatRequest::temperature`] as
+//! `temperature`, and [`ChatRequest::response_format`] as `response_format` (`json_object` or
+//! `json_schema`). Prompt-cache breakpoints are not sent: OpenAI caches long prompt prefixes on
+//! its own. A stream asks for `stream_options.include_usage`, and its chunks carry the text,
+//! tool-call deltas (`delta.tool_calls`), `finish_reason` and the final usage.
 
 use std::fmt;
 use std::sync::Arc;
 
 use id_effect::{Effect, HCons, HNil, Layer, Stream};
 use id_effect_config::Secret;
-use id_effect_platform::http::{HttpClient, HttpRequest, HttpResponse};
+use id_effect_platform_core::http::{HttpClient, HttpRequest, HttpResponse};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::chat::{
-  ChatMessage, ChatRequest, ChatResponse, ChatRole, LanguageModel, LanguageModelService, ToolCall,
-  ToolDefinition, Usage, provide_language_model,
+  ChatMessage, ChatRequest, ChatResponse, ChatRole, LanguageModel, LanguageModelService,
+  ResponseFormat, ToolCall, ToolChoice, ToolDefinition, Usage, provide_language_model,
 };
 use crate::config::AiConfig;
 use crate::error::{AiError, truncate_detail};
 use crate::http_util::{bearer_header, join_url};
-use crate::stream::{CompletionChunk, SseMessage, SseStep};
+use crate::stream::{CompletionChunk, SseMessage, SseStep, ToolCallDelta};
 use crate::tracing_util::{observe_chat, observe_chat_stream};
 use crate::vendors::Transport;
 
@@ -62,6 +69,7 @@ impl OpenAiLanguageModel {
 
   /// Create with the client [`AiConfig::http_client`] builds (SSRF policy and timeouts of
   /// [`AiConfig::http`]).
+  #[cfg(feature = "native")]
   pub fn from_config(config: &AiConfig) -> Result<Self, AiError> {
     Self::new(config.http_client(), config)
   }
@@ -117,6 +125,52 @@ impl OpenAiLanguageModel {
       .collect()
   }
 
+  /// Writes the optional fields of `req` into `body`: `tools` and `tool_choice` (only with
+  /// tools), `temperature`, `response_format`, and for a stream `stream_options.include_usage`
+  /// (so the last event reports usage). Prompt-cache breakpoints have no OpenAI field (it caches
+  /// long prefixes on its own) and are not sent.
+  fn apply_options(body: &mut serde_json::Value, req: &ChatRequest, stream: bool) {
+    if !req.tools.is_empty() {
+      body["tools"] = json!(Self::build_tools(&req.tools));
+      if let Some(choice) = &req.tool_choice {
+        body["tool_choice"] = Self::tool_choice(choice);
+      }
+    }
+    if let Some(t) = req.temperature {
+      body["temperature"] = json!(t.value());
+    }
+    if let Some(format) = &req.response_format {
+      body["response_format"] = Self::response_format(format);
+    }
+    if stream {
+      body["stream_options"] = json!({ "include_usage": true });
+    }
+  }
+
+  fn tool_choice(choice: &ToolChoice) -> serde_json::Value {
+    match choice {
+      ToolChoice::None => json!("none"),
+      ToolChoice::Required => json!("required"),
+      ToolChoice::Tool(name) => json!({ "type": "function", "function": { "name": name } }),
+      // `Auto` and any later variant: the vendor's default.
+      _ => json!("auto"),
+    }
+  }
+
+  fn response_format(format: &ResponseFormat) -> serde_json::Value {
+    match format {
+      ResponseFormat::JsonSchema {
+        name,
+        schema,
+        strict,
+      } => json!({
+        "type": "json_schema",
+        "json_schema": { "name": name, "schema": schema, "strict": strict },
+      }),
+      _ => json!({ "type": "json_object" }),
+    }
+  }
+
   /// The validated chat-completions request for `req` (`stream` selects SSE).
   fn chat_request(&self, req: &ChatRequest, stream: bool) -> Result<HttpRequest, AiError> {
     req.validate()?;
@@ -126,9 +180,7 @@ impl OpenAiLanguageModel {
       "max_completion_tokens": req.effective_max_tokens(self.transport.limits.max_tokens),
       "stream": stream,
     });
-    if !req.tools.is_empty() {
-      body["tools"] = json!(Self::build_tools(&req.tools));
-    }
+    Self::apply_options(&mut body, req, stream);
     self.transport.post_json(
       join_url(&self.base_url, "v1/chat/completions"),
       vec![bearer_header(self.api_key.expose())],
@@ -232,17 +284,35 @@ struct OpenAiStreamChunk {
   #[serde(default)]
   choices: Vec<OpenAiStreamChoice>,
   error: Option<OpenAiStreamError>,
+  /// Sent on the last event when `stream_options.include_usage` is set.
+  usage: Option<OpenAiUsage>,
 }
 
 #[derive(Deserialize)]
 struct OpenAiStreamChoice {
   #[serde(default)]
   delta: OpenAiDelta,
+  finish_reason: Option<String>,
 }
 
 #[derive(Deserialize, Default)]
 struct OpenAiDelta {
   content: Option<String>,
+  tool_calls: Option<Vec<OpenAiToolCallDelta>>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiToolCallDelta {
+  #[serde(default)]
+  index: u32,
+  id: Option<String>,
+  function: Option<OpenAiFunctionDelta>,
+}
+
+#[derive(Deserialize)]
+struct OpenAiFunctionDelta {
+  name: Option<String>,
+  arguments: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -251,7 +321,8 @@ struct OpenAiStreamError {
 }
 
 /// One OpenAI stream event: `[DONE]` ends the stream, an `error` object fails it, text deltas
-/// of every choice are concatenated.
+/// of every choice are concatenated, and tool-call deltas, `finish_reason` and `usage` are
+/// carried on the chunk.
 fn decode_stream_event(msg: &SseMessage) -> SseStep {
   let data = msg.data();
   let data = data.trim();
@@ -269,19 +340,49 @@ fn decode_stream_event(msg: &SseMessage) -> SseStep {
       error.message.unwrap_or_default()
     )))),
     Ok(chunk) => {
-      let delta: String = chunk
-        .choices
-        .into_iter()
-        .filter_map(|c| c.delta.content)
-        .collect();
-      if delta.is_empty() {
+      let out = stream_chunk(chunk);
+      if out.is_empty() {
         SseStep::Skip
+      } else if out.tool_calls.is_empty() && out.usage.is_none() && out.stop_reason.is_none() {
+        SseStep::Delta(out.delta)
       } else {
-        SseStep::Delta(delta)
+        SseStep::Chunk(out)
       }
     }
     Err(e) => SseStep::Fail(AiError::InvalidJson(e.to_string())),
   }
+}
+
+/// The chunk of one decoded stream event (its choices' text and tool-call deltas, its finish
+/// reason and usage).
+fn stream_chunk(chunk: OpenAiStreamChunk) -> CompletionChunk {
+  let mut out = CompletionChunk::default();
+  for choice in chunk.choices {
+    if let Some(text) = choice.delta.content {
+      out.delta.push_str(&text);
+    }
+    for call in choice.delta.tool_calls.unwrap_or_default() {
+      let (name, arguments) = call
+        .function
+        .map_or((None, None), |f| (f.name, f.arguments));
+      out.tool_calls.push(ToolCallDelta {
+        index: call.index,
+        id: call.id,
+        name,
+        arguments: arguments.unwrap_or_default(),
+      });
+    }
+    if choice.finish_reason.is_some() {
+      out.stop_reason = choice.finish_reason;
+    }
+  }
+  out.usage = chunk.usage.map(|u| {
+    Usage::new(
+      u.prompt_tokens.unwrap_or(0),
+      u.completion_tokens.unwrap_or(0),
+    )
+  });
+  out
 }
 
 impl LanguageModel for OpenAiLanguageModel {
@@ -383,6 +484,115 @@ mod tests {
         r#"{"choices":[{"message":{"content":"","tool_calls":null}}]}"#
       )),
       Err(AiError::EmptyResponse)
+    );
+  }
+
+  #[test]
+  fn stream_tool_call_deltas_usage_and_finish_reason_decode() {
+    let chunk = |step: SseStep| match step {
+      SseStep::Chunk(c) => c,
+      other => panic!("expected a chunk, got {other:?}"),
+    };
+    let c = chunk(event(
+      r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"add","arguments":""}}]}}]}"#,
+    ));
+    assert_eq!(c.tool_calls, vec![ToolCallDelta::start(0, "call_1", "add")]);
+    let c = chunk(event(
+      r#"{"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"a\""}}]}}]}"#,
+    ));
+    assert_eq!(c.tool_calls, vec![ToolCallDelta::arguments(1, "{\"a\"")]);
+    let c = chunk(event(
+      r#"{"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}]}"#,
+    ));
+    assert_eq!(
+      (c.delta.as_str(), c.stop_reason.as_deref()),
+      ("x", Some("stop"))
+    );
+    let c = chunk(event(
+      r#"{"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":7}}"#,
+    ));
+    assert_eq!(c.usage, Some(Usage::new(5, 7)));
+    assert!(!c.done);
+    // `usage: null` on intermediate events is ignored.
+    assert_eq!(
+      event(r#"{"choices":[{"delta":{"content":"y"}}],"usage":null}"#),
+      SseStep::Delta("y".into())
+    );
+  }
+
+  fn model() -> OpenAiLanguageModel {
+    let config = AiConfig::default().with_openai_api_key("k");
+    OpenAiLanguageModel::from_config(&config).expect("model")
+  }
+
+  fn body(req: &ChatRequest, stream: bool) -> serde_json::Value {
+    let http = model().chat_request(req, stream).expect("request");
+    serde_json::from_slice(&http.body.expect("body")).expect("json")
+  }
+
+  #[test]
+  fn request_options_serialize() {
+    let tools = vec![ToolDefinition::new(
+      "add",
+      "adds",
+      json!({"type": "object"}),
+    )];
+    let plain = body(&ChatRequest::user("m", "q"), false);
+    for field in [
+      "temperature",
+      "tool_choice",
+      "response_format",
+      "stream_options",
+    ] {
+      assert!(plain.get(field).is_none(), "{field} sent by default");
+    }
+    assert_eq!(
+      body(&ChatRequest::user("m", "q"), true)["stream_options"],
+      json!({"include_usage": true})
+    );
+    let req = ChatRequest::user("m", "q")
+      .with_tools(tools)
+      .with_temperature(0.25)
+      .with_cached_tools(crate::CacheControl::Ephemeral);
+    let wire = body(&req, false);
+    assert_eq!(wire["temperature"], json!(0.25));
+    assert!(wire.get("tool_choice").is_none());
+    assert!(wire["tools"][0].get("cache_control").is_none());
+    for (choice, expected) in [
+      (ToolChoice::Auto, json!("auto")),
+      (ToolChoice::None, json!("none")),
+      (ToolChoice::Required, json!("required")),
+      (
+        ToolChoice::Tool("add".into()),
+        json!({"type": "function", "function": {"name": "add"}}),
+      ),
+    ] {
+      assert_eq!(
+        body(&req.clone().with_tool_choice(choice), false)["tool_choice"],
+        expected
+      );
+    }
+    // Without tools the choice is not sent.
+    let wire = body(
+      &ChatRequest::user("m", "q").with_tool_choice(ToolChoice::None),
+      false,
+    );
+    assert!(wire.get("tool_choice").is_none());
+    assert_eq!(
+      body(
+        &ChatRequest::user("m", "q").with_response_format(ResponseFormat::JsonObject),
+        false
+      )["response_format"],
+      json!({"type": "json_object"})
+    );
+    let schema = json!({"type": "object", "properties": {"n": {"type": "integer"}}});
+    assert_eq!(
+      body(
+        &ChatRequest::user("m", "q")
+          .with_response_format(ResponseFormat::json_schema("out", schema.clone())),
+        false
+      )["response_format"],
+      json!({"type": "json_schema", "json_schema": {"name": "out", "schema": schema, "strict": false}})
     );
   }
 

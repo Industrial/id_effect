@@ -20,7 +20,7 @@ help: the following other types implement trait `RouteGuard`
    | impl RouteGuard for Guard {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^ `Guard`
    |
-  ::: $WORKSPACE/crates/id_effect_rpc/src/transport/mesh.rs
+  ::: $WORKSPACE/crates/id_effect_rpc_server/src/transport/mesh.rs
    |
    | impl RouteGuard for MeshPeerGuard {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `MeshPeerGuard`

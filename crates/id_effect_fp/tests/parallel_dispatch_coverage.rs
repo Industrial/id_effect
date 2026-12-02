@@ -1,4 +1,5 @@
 //! Integration tests for Fabric-aware implicit parallelism in fp collections (primary + serial APIs).
+#![cfg(feature = "parallel")]
 
 use id_effect::compute::{ComputeFabric, install_fabric};
 use id_effect_fp::{RedBlackTree, Trie, algebra::functor::vec, hash_map, hash_set};

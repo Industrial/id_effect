@@ -1,7 +1,7 @@
 //! Live hardware feedback for Compute Fabric.
 
+use crate::time::Instant;
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Instant;
 
 use super::policy::ResourcePolicy;
 

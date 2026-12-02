@@ -53,6 +53,12 @@ pub enum SqlError {
   Decode(String),
   /// Operation is unsupported by the current implementation.
   Unsupported(String),
+  /// A statement needs a PostgreSQL extension the database does not have: a
+  /// [`SqlValue::Vector`](crate::SqlValue::Vector) parameter without `CREATE EXTENSION vector`.
+  ExtensionMissing {
+    /// The extension (`vector`).
+    extension: String,
+  },
   /// A row has no column of that name or index.
   ColumnNotFound {
     /// The column asked for.
@@ -170,6 +176,23 @@ pub(crate) fn from_sqlx(
       SqlError::tls_failed(err.to_string())
     }
     sqlx::Error::Io(_) => SqlError::connection_failed(err.to_string()),
+    // sqlx resolves a parameter's named type (pgvector's `vector`) with `$1::regtype`, which
+    // fails with `undefined_object` when the extension is not installed (as does a `::vector`
+    // cast in the statement).
+    sqlx::Error::TypeNotFound { ref type_name } if type_name == "vector" => {
+      SqlError::ExtensionMissing {
+        extension: "vector".to_owned(),
+      }
+    }
+    ref other
+      if other.as_database_error().is_some_and(|db| {
+        db.code().as_deref() == Some("42704") && db.message() == "type \"vector\" does not exist"
+      }) =>
+    {
+      SqlError::ExtensionMissing {
+        extension: "vector".to_owned(),
+      }
+    }
     other => {
       let code = other.as_database_error().and_then(|db| {
         if db.is_unique_violation() {
@@ -202,6 +225,10 @@ impl fmt::Display for SqlError {
       SqlError::TransactionFailed(msg) => write!(f, "sql transaction failed: {msg}"),
       SqlError::Decode(msg) => write!(f, "sql decode error: {msg}"),
       SqlError::Unsupported(msg) => write!(f, "sql unsupported: {msg}"),
+      SqlError::ExtensionMissing { extension } => write!(
+        f,
+        "the database has no `{extension}` extension (run `CREATE EXTENSION {extension}`)"
+      ),
       SqlError::ColumnNotFound { column } => write!(f, "sql column `{column}` not found"),
       SqlError::UnexpectedNull { column } => write!(f, "sql column `{column}` is NULL"),
       SqlError::TypeMismatch {

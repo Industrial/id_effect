@@ -36,6 +36,8 @@ id_effect_process = { path = "../crates/id_effect_process" }
 # The rpc decoders (0.12): wire envelopes and batches, frames, resume, and the postcard codec.
 id_effect_rpc = { path = "../crates/id_effect_rpc", default-features = false, features = [
   "postcard",
+  # 0.13.1: the batch and resume decoders are the server's (ADR 0017 §6).
+  "server",
 ] }
 # The 0.13 breadth decoders: admin form bodies, AI tool arguments, vendor SSE events and MCP
 # messages (`mcp` turns on `tools`), keyset page cursors (`repository`), Accept-Language.

@@ -1,0 +1,9 @@
+{
+  "id": "hnd-mwpwq1x7-wrvxxm",
+  "task_id": "tsk-mwpgm5al-qaorjf",
+  "trigger_verb": "task:claim",
+  "created_at": "2026-11-21T04:27:42.523Z",
+  "agent_id": "claude-r131",
+  "spec_path": ".maestro/specs/releases/0.13.1/e1-adr-portable.md",
+  "to_agent": "claude-code"
+}

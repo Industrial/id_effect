@@ -21,7 +21,10 @@
 //!
 //! ## Cargo features
 //!
-//! - **`compute`** (default) — the Compute Fabric ([`mod@compute`]): admission control, adaptive
+//! - **`tokio`** (default; native only) — the tokio backend: `TokioExecutor`, `Runtime::new` and
+//!   the lazy default runtime behind `Effect::block_on` (ADR 0017 §1).
+//! - **`compute`** (native only; off by default from 0.13.1, or depend on `id_effect_compute`) —
+//!   the Compute Fabric ([`mod@compute`]): admission control, adaptive
 //!   Rayon parallelism for bulk operations and `sysinfo` host telemetry. Without it, bulk
 //!   operations run serially; `rayon` and `sysinfo` are not built.
 //! - **`schema-serde`** — `serde_json::Value` ↔ [`Unknown`] and JSON Schema helpers.
@@ -119,6 +122,8 @@ pub mod streaming;
 pub mod testing;
 // Not glob re-exported: `commit`, `Outcome`, `Txn` are too generic for the root namespace.
 pub mod stm;
+// Not glob re-exported: `Instant` and `SystemTime` would shadow `std::time` names at the root.
+pub mod time;
 
 pub use capability::*;
 pub use compute::*;

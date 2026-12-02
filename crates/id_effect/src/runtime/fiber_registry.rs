@@ -12,9 +12,10 @@
 //! when it is built, one shard lock + map remove when it ends. Without the feature this module
 //! is not compiled and the calls into it do not exist.
 
+use crate::time::Instant;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::failure::FiberId;
 use crate::observability::Span;

@@ -1,23 +1,6 @@
-//! HTTP URI helpers (`http::Uri` parse / build).
+//! HTTP URI helpers (`http::Uri` parse / build), from `id_effect_platform_core::uri`.
 
-use http::Uri;
-
-/// Parse a string into [`http::Uri`].
-#[inline]
-pub fn parse_uri(s: &str) -> Result<Uri, http::uri::InvalidUri> {
-  s.parse()
-}
-
-/// Build a URI from scheme, authority, and path (minimal helper).
-#[inline]
-pub fn from_parts(
-  scheme: &str,
-  authority: &str,
-  path_and_query: &str,
-) -> Result<Uri, http::uri::InvalidUri> {
-  let s = format!("{scheme}://{authority}{path_and_query}");
-  s.parse()
-}
+pub use id_effect_platform_core::uri::{from_parts, parse_uri};
 
 #[cfg(test)]
 mod tests {

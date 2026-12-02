@@ -8,7 +8,36 @@
     overlays = [inputs.rust-overlay.overlays.default];
   };
   # Same pin as CI's moon-ci and coverage jobs: the `ui` trybuild suite is gated to rustc 1.99.0.
-  rustStable = pkgsWithRust.rust-bin.stable."1.99.0".default;
+  # wasm32-unknown-unknown: 0.13.1 "Portable" checks the portable crates for the browser (ADR 0017).
+  rustStable = pkgsWithRust.rust-bin.stable."1.99.0".default.override {
+    targets = ["wasm32-unknown-unknown"];
+  };
+
+  # wasm-bindgen-cli must equal the `wasm-bindgen` crate version in Cargo.lock exactly (the test
+  # runner and the bindings share a schema). nixpkgs stops at 0.2.114, so build the locked one
+  # the way nixpkgs builds its versioned CLIs. Bump both hashes with the lock.
+  wasmBindgenCli = pkgs.buildWasmBindgenCli rec {
+    src = pkgs.fetchCrate {
+      pname = "wasm-bindgen-cli";
+      version = "0.2.129";
+      hash = "sha256-pcecKQd7E8Opw6bkFoE569epUi7gh5qpQF1e5PJY6V8=";
+    };
+    cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
+      inherit src;
+      inherit (src) pname version;
+      hash = "sha256-vmUrWVU7kPJJxO5qIVeAkwQyWDELO1Z4Z5gitz2kco8=";
+    };
+  };
+
+  # Browser coverage (scripts/wasm-coverage.sh): wasm-bindgen-test's coverage build links minicov,
+  # whose build script compiles LLVM's profiler runtime to wasm32 with a bare `clang` (and archives
+  # it with `llvm-ar`). Unwrapped, because the nix cc-wrapper is set up for the host target;
+  # LLVM 22, the major of the pinned nightly's LLVM (`rustc -vV`). Not on PATH: the script
+  # prepends WASM_COV_LLVM_BIN, so native builds keep the stdenv compiler.
+  wasmCovLlvm = pkgs.symlinkJoin {
+    name = "wasm-coverage-llvm-22";
+    paths = [pkgs.llvmPackages_22.clang-unwrapped pkgs.llvmPackages_22.bintools-unwrapped];
+  };
 
   # Moon from GitHub releases (x86_64-linux). See https://moonrepo.dev/docs/install
   moon = pkgs.stdenv.mkDerivation {
@@ -31,6 +60,43 @@
       homepage = "https://moonrepo.dev";
       license = pkgs.lib.licenses.mit;
       platforms = pkgs.lib.platforms.linux;
+    };
+  };
+
+  blaze = pkgs.stdenv.mkDerivation rec {
+    pname = "blaze";
+    version = "0.20261030.1";
+    src = pkgs.fetchurl {
+      url = "https://github.com/indexable-inc/blaze/releases/download/v${version}/blaze-v${version}-x86_64-unknown-linux-gnu.tar.gz";
+      hash = "sha256-QSH+6gaAnrXU1vT7W/5C/dSSge1zrc/fqjpdbGYcbOQ=";
+    };
+    sourceRoot = "blaze-v${version}-x86_64-unknown-linux-gnu";
+    nativeBuildInputs = [pkgs.autoPatchelfHook pkgs.makeWrapper];
+    buildInputs = [pkgs.stdenv.cc.cc.lib pkgs.zlib];
+    dontStrip = true;
+    # blaze downloads its own toolchain to ~/.blaze/toolchains at run time; its
+    # rust-lld needs libz.so.1, which NixOS has on no default path. The wrapper
+    # hands this zlib (same glibc as the interpreter blaze patches in) to the
+    # daemon and everything it starts.
+    installPhase = ''
+      runHook preInstall
+      mkdir -p $out/bin $out/libexec/blaze
+      for f in blaze blaze-engine blaze-proc-macro-srv blaze-rustc; do
+        if [ -f "$f" ]; then
+          install -m755 "$f" "$out/libexec/blaze/$f"
+          makeWrapper "$out/libexec/blaze/$f" "$out/bin/$f" \
+            --prefix LD_LIBRARY_PATH : "${pkgs.zlib}/lib"
+        fi
+      done
+      [ -e $out/bin/blaze ] || { echo "no blaze binary in the release" >&2; exit 1; }
+      runHook postInstall
+    '';
+    meta = {
+      description = "blaze: cargo's build, check, run and test from a daemon that keeps the workspace compiled";
+      homepage = "https://ix.dev/blaze";
+      license = with pkgs.lib.licenses; [mit asl20];
+      platforms = ["x86_64-linux"];
+      mainProgram = "blaze";
     };
   };
 
@@ -79,6 +145,7 @@ in {
     mold
     git
     gh
+    blaze
     moon
     roam-code
     actionlint
@@ -95,6 +162,15 @@ in {
     # D12: the generated TypeScript client's tests (`deno check`, `deno test`; CI pins 2.7.9).
     deno
     rustStable
+    # 0.13.1 (ADR 0017 Q4): browser tests without a JS toolchain. `cargo test --target
+    # wasm32-unknown-unknown` runs wasm-bindgen-test-runner (.cargo/config.toml), which drives
+    # headless Chromium and Firefox through their WebDriver servers.
+    wasmBindgenCli
+    chromium
+    chromedriver
+    # firefox-bin: the source-built firefox of this nixpkgs pulls a CUDA build.
+    firefox-bin
+    geckodriver
   ];
 
   services.postgres = {
@@ -121,6 +197,7 @@ in {
     NEXTEST_NO_TESTS = "pass";
     OPENSSL_NO_VENDOR = "1";
     RUST_STABLE_BIN = "${rustStable}/bin";
+    WASM_COV_LLVM_BIN = "${wasmCovLlvm}/bin";
   };
 
   languages.rust = {
@@ -141,7 +218,7 @@ in {
       "rustfmt"
       "llvm-tools"
     ];
-    targets = [];
+    targets = ["wasm32-unknown-unknown"];
   };
 
   scripts = {

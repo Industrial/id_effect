@@ -1,7 +1,7 @@
 //! Time source shared by the stateful primitives (breaker cooldown, token refill).
 
+use id_effect::time::Instant;
 use std::future::ready;
-use std::time::Instant;
 
 use id_effect::{Ctx, Effect};
 

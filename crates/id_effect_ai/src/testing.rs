@@ -29,19 +29,26 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use id_effect::{Effect, HCons, HNil, Layer, Stream, fail, succeed, suspend};
 
 use crate::chat::{
-  ChatRequest, ChatResponse, LanguageModel, LanguageModelService, ToolCall, provide_language_model,
+  ChatRequest, ChatResponse, LanguageModel, LanguageModelService, ToolCall, Usage,
+  provide_language_model,
 };
 use crate::error::AiError;
-use crate::stream::CompletionChunk;
+use crate::stream::{CompletionChunk, StreamAccumulator, ToolCallDelta};
 
 /// One scripted answer.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum ScriptedReply {
-  /// A buffered reply (text, usage, tool calls). Streamed, it is one delta.
+  /// A buffered reply (text, usage, tool calls). Streamed, it is its text as one delta, then one
+  /// [`ToolCallDelta`] per tool call (id, name and the whole arguments text), then the final
+  /// chunk with its usage (when not zero) and stop reason, so the streaming path sees the same
+  /// answer.
   Reply(ChatResponse),
   /// Streamed deltas, in order. Buffered, they are concatenated.
   Stream(Vec<String>),
+  /// Streamed chunks, as given (a final `done` chunk is added when the last is not one).
+  /// Buffered, they are folded with [`StreamAccumulator`].
+  Chunks(Vec<CompletionChunk>),
   /// A failure of the call.
   Fail(AiError),
 }
@@ -112,6 +119,14 @@ impl ScriptedModel {
     self
   }
 
+  /// Appends a streamed reply of exactly `chunks` (tool-call deltas, usage, stop reasons
+  /// included).
+  #[must_use]
+  pub fn chunks(self, chunks: Vec<CompletionChunk>) -> Self {
+    self.push(ScriptedReply::Chunks(chunks));
+    self
+  }
+
   /// Appends a failure.
   #[must_use]
   pub fn fail(self, error: AiError) -> Self {
@@ -159,6 +174,11 @@ impl LanguageModel for ScriptedModel {
     suspend(move || match this.next(req) {
       Ok(ScriptedReply::Reply(resp)) => succeed(resp),
       Ok(ScriptedReply::Stream(deltas)) => succeed(ChatResponse::text(deltas.concat())),
+      Ok(ScriptedReply::Chunks(chunks)) => {
+        let mut acc = StreamAccumulator::new();
+        chunks.iter().for_each(|c| acc.push(c));
+        succeed(acc.finish())
+      }
       Ok(ScriptedReply::Fail(e)) | Err(e) => fail(e),
     })
   }
@@ -166,23 +186,50 @@ impl LanguageModel for ScriptedModel {
   fn complete_stream(&self, req: ChatRequest) -> Effect<Stream<CompletionChunk, AiError>, AiError> {
     let this = self.clone();
     suspend(move || {
-      let deltas = match this.next(req) {
-        Ok(ScriptedReply::Reply(resp)) => vec![resp.content],
-        Ok(ScriptedReply::Stream(deltas)) => deltas,
+      let mut chunks = match this.next(req) {
+        Ok(ScriptedReply::Reply(resp)) => reply_chunks(resp),
+        Ok(ScriptedReply::Stream(deltas)) => deltas
+          .into_iter()
+          .filter(|d| !d.is_empty())
+          .map(CompletionChunk::text)
+          .collect(),
+        Ok(ScriptedReply::Chunks(chunks)) => chunks,
         Ok(ScriptedReply::Fail(e)) | Err(e) => return fail(e),
       };
-      let mut chunks: Vec<CompletionChunk> = deltas
-        .into_iter()
-        .filter(|d| !d.is_empty())
-        .map(|delta| CompletionChunk { delta, done: false })
-        .collect();
-      chunks.push(CompletionChunk {
-        delta: String::new(),
-        done: true,
-      });
+      if !chunks.last().is_some_and(|c| c.done) {
+        chunks.push(CompletionChunk::end());
+      }
       succeed(Stream::from_vec(chunks))
     })
   }
+}
+
+/// The chunks of a buffered reply: its text, one delta per tool call, then the final chunk with
+/// the usage (when not zero) and the stop reason.
+fn reply_chunks(resp: ChatResponse) -> Vec<CompletionChunk> {
+  let mut chunks = Vec::new();
+  if !resp.content.is_empty() {
+    chunks.push(CompletionChunk::text(resp.content));
+  }
+  for (i, call) in resp.tool_calls.into_iter().enumerate() {
+    let index = u32::try_from(i).unwrap_or(u32::MAX);
+    let arguments = match call.arguments {
+      serde_json::Value::String(s) => s,
+      other => other.to_string(),
+    };
+    chunks.push(CompletionChunk::default().with_tool_calls(vec![
+      ToolCallDelta::start(index, call.id, call.name).with_arguments(arguments),
+    ]));
+  }
+  let mut end = CompletionChunk::end();
+  if resp.usage != Usage::default() {
+    end = end.with_usage(resp.usage);
+  }
+  if let Some(reason) = resp.stop_reason {
+    end = end.with_stop_reason(reason);
+  }
+  chunks.push(end);
+  chunks
 }
 
 #[cfg(test)]
@@ -247,5 +294,54 @@ mod tests {
       .expect("tool call");
     assert_eq!(resp.tool_calls[0].name, "lookup");
     assert_eq!(resp.tool_calls[0].arguments["id"], 7);
+  }
+
+  #[test]
+  fn streamed_replies_keep_tool_calls_usage_and_stop_reason() {
+    let call = ToolCall::new("c1", "lookup", serde_json::json!({"id": 7}));
+    let resp = ChatResponse::text("hm")
+      .with_tool_calls(vec![call.clone()])
+      .with_usage(Usage::new(3, 4))
+      .with_stop_reason("tool_calls");
+    let raw = ToolCall::new("c2", "raw", serde_json::json!("{oops"));
+    let model = ScriptedModel::new()
+      .respond(resp.clone())
+      .respond(ChatResponse::text("").with_tool_calls(vec![raw.clone()]))
+      .chunks(vec![
+        CompletionChunk::text("a"),
+        CompletionChunk::end().with_usage(Usage::new(1, 1)),
+      ])
+      .chunks(vec![CompletionChunk::text("b")]);
+    let chunks = collect(&model, "1").expect("reply");
+    assert_eq!(chunks.len(), 3);
+    let mut acc = StreamAccumulator::new();
+    chunks.iter().for_each(|c| acc.push(c));
+    assert_eq!(acc.finish(), resp);
+    // A string argument streams as its text, so it comes back as the same string.
+    let chunks = collect(&model, "2").expect("raw");
+    let mut acc = StreamAccumulator::new();
+    chunks.iter().for_each(|c| acc.push(c));
+    assert_eq!(acc.finish().tool_calls, vec![raw]);
+    // Scripted chunks are served as given; a missing end is added.
+    assert_eq!(collect(&model, "3").expect("chunks").len(), 2);
+    let chunks = collect(&model, "4").expect("chunks");
+    assert_eq!(
+      chunks,
+      vec![CompletionChunk::text("b"), CompletionChunk::end()]
+    );
+    // Buffered, scripted chunks are folded.
+    let model = ScriptedModel::new().chunks(vec![
+      CompletionChunk::text("x"),
+      CompletionChunk::default().with_tool_calls(vec![
+        ToolCallDelta::start(0, "c1", "lookup").with_arguments("{\"id\":7}"),
+      ]),
+    ]);
+    let resp = model
+      .complete(ChatRequest::user("m", "q"))
+      .block_on()
+      .into_result()
+      .expect("folded");
+    assert_eq!(resp.content, "x");
+    assert_eq!(resp.tool_calls, vec![call]);
   }
 }

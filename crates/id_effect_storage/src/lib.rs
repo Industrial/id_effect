@@ -41,6 +41,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_storage is native-only: it needs the file system and an S3 client. In the browser, \
+   call the server through id_effect_rpc_client."
+);
+
 mod local;
 mod memory;
 #[cfg(feature = "s3")]

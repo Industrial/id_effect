@@ -43,6 +43,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_test is native-only: it starts containers through the Docker API. In the browser, \
+   test with id_effect's TestExecutor under wasm-bindgen-test."
+);
+
 pub mod containers;
 #[cfg(feature = "contract")]
 pub mod contract;

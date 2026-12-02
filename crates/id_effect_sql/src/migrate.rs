@@ -38,8 +38,26 @@
 //!   ([`MigrateError::Missing`]) stops `run`, `revert` and `check` before anything is applied.
 //!
 //! Scripts are split into statements (strings, quoted identifiers, dollar-quoted bodies and
-//! comments are respected), because drivers prepare one statement at a time. `-- no-transaction`
-//! scripts are rejected.
+//! comments are respected), because drivers prepare one statement at a time.
+//!
+//! # No-transaction migrations
+//!
+//! A script whose text starts with `-- no-transaction` (sqlx's marker; up or down) runs outside
+//! any transaction, for statements PostgreSQL refuses inside one (`CREATE INDEX CONCURRENTLY`,
+//! `ALTER TYPE … ADD VALUE` before pg 12, `VACUUM`). The engine checks under the advisory lock
+//! that the version is still pending, runs the statements one by one in autocommit mode, then
+//! records the version under the lock in a transaction of its own (re-reading first, so it is
+//! recorded once). What it gives up:
+//!
+//! - **No rollback**: a failing statement stops the run with [`MigrateError::Failed`], the
+//!   statements before it stay applied, and the version is not recorded. The next run executes
+//!   the whole script again.
+//! - **No mutual exclusion while it runs**: the lock is held only around the check and the
+//!   record, because holding a transaction open would block `CREATE INDEX CONCURRENTLY`, which
+//!   waits on older snapshots. Two migrators starting together may both execute the script.
+//!
+//! So write these scripts to be idempotent (`CREATE INDEX CONCURRENTLY IF NOT EXISTS`,
+//! `DROP INDEX CONCURRENTLY IF EXISTS`).
 //!
 //! The engine runs on [`SqlClient`], so it is unit-testable on
 //! [`TestSqlClient`](crate::TestSqlClient); its SQL (advisory lock, `BYTEA`, `TIMESTAMPTZ`,
@@ -196,6 +214,19 @@ impl Migration {
   pub fn is_reversible(&self) -> bool {
     self.down.is_some()
   }
+
+  /// Whether the up script starts with `-- no-transaction` and so runs outside a transaction
+  /// (see the [module docs](self#no-transaction-migrations)).
+  pub fn is_no_transaction(&self) -> bool {
+    no_transaction(&self.sql)
+  }
+}
+
+/// sqlx's marker: a script whose text starts with it runs outside a transaction.
+const NO_TRANSACTION: &str = "-- no-transaction";
+
+fn no_transaction(sql: &str) -> bool {
+  sql.starts_with(NO_TRANSACTION)
 }
 
 /// Migration failures. Non-exhaustive: match it with a wildcard arm.
@@ -203,7 +234,7 @@ impl Migration {
 #[non_exhaustive]
 pub enum MigrateError {
   /// The migration source is unreadable or invalid (directory, file name, duplicate version,
-  /// down script without an up script, `-- no-transaction`).
+  /// down script without an up script).
   Source(String),
   /// An applied migration's script changed since it was applied.
   ChecksumMismatch {
@@ -663,6 +694,9 @@ impl Migrator {
     client: Arc<dyn SqlClient>,
     m: Migration,
   ) -> Effect<Option<i64>, MigrateError> {
+    if m.is_no_transaction() {
+      return self.apply_outside(client, m);
+    }
     let this = self.clone();
     with_transaction(client, move |tx| {
       this.lock(&tx).flat_map(move |()| {
@@ -702,6 +736,9 @@ impl Migrator {
     client: Arc<dyn SqlClient>,
     (version, file, sql): (i64, String, String),
   ) -> Effect<Option<i64>, MigrateError> {
+    if no_transaction(&sql) {
+      return self.revert_outside(client, (version, file, sql));
+    }
     let this = self.clone();
     with_transaction(client, move |tx| {
       this.lock(&tx).flat_map(move |()| {
@@ -718,6 +755,91 @@ impl Migrator {
           })
       })
     })
+  }
+
+  /// The checksum recorded for `version`, read in a transaction of its own under the lock.
+  fn recorded_locked(
+    &self,
+    client: Arc<dyn SqlClient>,
+    version: i64,
+  ) -> Effect<Option<Vec<u8>>, MigrateError> {
+    let this = self.clone();
+    with_transaction(client, move |tx| {
+      this
+        .lock(&tx)
+        .flat_map(move |()| this.recorded(&tx, version))
+    })
+  }
+
+  /// Applies a `-- no-transaction` migration: checks under the lock that it is still pending,
+  /// runs its statements outside any transaction, then records it under the lock (unless a
+  /// concurrent migrator recorded it meanwhile).
+  fn apply_outside(
+    &self,
+    client: Arc<dyn SqlClient>,
+    m: Migration,
+  ) -> Effect<Option<i64>, MigrateError> {
+    let this = self.clone();
+    self
+      .recorded_locked(Arc::clone(&client), m.version)
+      .flat_map(move |recorded| match recorded {
+        Some(sum) if sum == m.checksum => succeed(None),
+        Some(_) => fail(MigrateError::ChecksumMismatch {
+          version: m.version,
+          file: m.file,
+        }),
+        None => {
+          let started = Instant::now();
+          script_outside(&client, &m.sql, m.version, &m.file).flat_map(move |()| {
+            let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+            with_transaction(client, move |tx| {
+              this.lock(&tx).flat_map(move |()| {
+                let insert = this.insert_sql();
+                this
+                  .recorded(&tx, m.version)
+                  .flat_map(move |recorded| match recorded {
+                    Some(_) => succeed(None),
+                    None => {
+                      let row = [
+                        SqlValue::I64(m.version),
+                        SqlValue::Text(m.description),
+                        SqlValue::Bytes(m.checksum),
+                        SqlValue::I64(ms),
+                      ];
+                      tx.execute(&insert, &row)
+                        .map_err(MigrateError::from)
+                        .map(move |_| Some(m.version))
+                    }
+                  })
+              })
+            })
+          })
+        }
+      })
+  }
+
+  /// Reverts a migration whose down script is `-- no-transaction`: runs it outside any
+  /// transaction while the version is still recorded, then deletes the record under the lock.
+  fn revert_outside(
+    &self,
+    client: Arc<dyn SqlClient>,
+    (version, file, sql): (i64, String, String),
+  ) -> Effect<Option<i64>, MigrateError> {
+    let this = self.clone();
+    self
+      .recorded_locked(Arc::clone(&client), version)
+      .flat_map(move |recorded| match recorded {
+        None => succeed(None),
+        Some(_) => script_outside(&client, &sql, version, &file).flat_map(move |()| {
+          with_transaction(client, move |tx| {
+            this.lock(&tx).flat_map(move |()| {
+              tx.execute(&this.delete_sql(), &[SqlValue::I64(version)])
+                .map_err(MigrateError::from)
+                .map(move |n| (n > 0).then_some(version))
+            })
+          })
+        }),
+      })
   }
 
   /// Runs `step` on each item in order, stopping at the first failure; collects the versions.
@@ -915,6 +1037,31 @@ fn script(
       let (tx, file) = (Arc::clone(tx), file.to_owned());
       done.flat_map(move |()| {
         tx.execute(&stmt, &[])
+          .map(drop)
+          .map_err(move |error| MigrateError::Failed {
+            version,
+            file,
+            error,
+          })
+      })
+    })
+}
+
+/// Runs the statements of a `-- no-transaction` script on `client`, each in autocommit mode
+/// (outside any transaction); a failure names the migration file.
+fn script_outside(
+  client: &Arc<dyn SqlClient>,
+  sql: &str,
+  version: i64,
+  file: &str,
+) -> Effect<(), MigrateError> {
+  split::statements(sql)
+    .into_iter()
+    .fold(succeed(()), |done, stmt| {
+      let (client, file) = (Arc::clone(client), file.to_owned());
+      done.flat_map(move |()| {
+        client
+          .execute(&stmt, &[])
           .map(drop)
           .map_err(move |error| MigrateError::Failed {
             version,

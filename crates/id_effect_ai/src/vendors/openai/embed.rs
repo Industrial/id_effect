@@ -13,7 +13,7 @@ use std::sync::Arc;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use id_effect::{Effect, HCons, HNil, Layer};
 use id_effect_config::Secret;
-use id_effect_platform::http::{HttpClient, HttpRequest, HttpResponse};
+use id_effect_platform_core::http::{HttpClient, HttpRequest, HttpResponse};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -66,6 +66,7 @@ impl OpenAiEmbedder {
 
   /// Create with the client [`AiConfig::http_client`] builds (SSRF policy and timeouts of
   /// [`AiConfig::http`]).
+  #[cfg(feature = "native")]
   pub fn from_config(config: &AiConfig) -> Result<Self, AiError> {
     Self::new(config.http_client(), config)
   }

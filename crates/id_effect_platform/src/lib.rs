@@ -1,6 +1,12 @@
 //! **Platform capabilities** for `id_effect` — HTTP, filesystem, and OS subprocess abstractions
 //! inspired by Effect.ts [`@effect/platform`](https://effect.website/docs/platform/introduction).
 //!
+//! The portable ports (the [`http::HttpClient`] port and its types, [`error::HttpError`], the
+//! [`http::SsrfPolicy`], [`clock`], [`random`] and [`uri`]) are defined in
+//! `id_effect_platform_core`, which also builds for the browser, and re-exported here at their
+//! 0.13.0 paths (ADR 0017 §6). This crate is their native half: reqwest, the DNS side of the
+//! SSRF guard, the OS random source ([`random::OsRandom`]), the filesystem and processes.
+//!
 //! [`http`], [`fs`], [`command`], and [`uri`] are always available. Every effect is an
 //! `id_effect::Effect`, and each capability ([`http::HttpClientService`],
 //! [`fs::FileSystemService`], [`command::ProcessRuntimeService`]) is provided by a
@@ -62,13 +68,27 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_platform is native-only: it needs sockets, the file system and subprocesses. In \
+   the browser, use id_effect_platform_core with id_effect_platform_web."
+);
+
 #[cfg(feature = "auth")]
 pub mod auth;
 pub mod command;
 pub mod error;
 pub mod fs;
 pub mod http;
+pub mod random;
 pub mod uri;
+
+/// The [`Clock`](clock::Clock) port and [`SystemClock`](clock::SystemClock), from
+/// `id_effect_platform_core`.
+pub use id_effect_platform_core::clock;
+#[cfg(feature = "ws")]
+pub mod ws;
 
 #[cfg(feature = "quic")]
 pub mod quic;

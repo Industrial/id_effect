@@ -12,7 +12,7 @@ help: the trait `HasSchema` is not implemented for `User`
    = note: derive it: `#[derive(id_effect::Schema)]` on the struct (or implement `id_effect::schema::HasSchema` with `A = Self`); `String`, `bool`, `i64`, `f64`, `()`, `Option<T>` and `Vec<T>` are built in
    = note: required for `User` to implement `RpcSchema`
 note: required by a bound in `of`
-  --> src/service.rs
+  --> $WORKSPACE/crates/id_effect_rpc_core/src/service.rs
    |
    |   pub fn of<T: RpcSchema>() -> WireSchema<T> {
    |                ^^^^^^^^^ required by this bound in `of`

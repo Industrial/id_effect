@@ -17,7 +17,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
 name = "id_effect_process"
 
 [dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0" }
+id_effect = { path = "../id_effect", version = "0.13.1" }
 
 [dev-dependencies]
 pollster = "0.4"
@@ -32,3 +32,5 @@ tokio = { version = "1.50.0", features = [
 [package.metadata.id_effect]
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh
 tier = "runtime"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "portable"

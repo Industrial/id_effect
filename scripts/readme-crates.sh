@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Generate the README crate table from package metadata (ADR 0010 tiers).
+# Generate the README crate table from package metadata (ADR 0010 tiers, ADR 0017 §5 platforms).
 #
 # Usage:
 #   bash scripts/readme-crates.sh          # rewrite the table between the README markers
@@ -17,6 +17,7 @@ packages() { # manifest-path
     cargo metadata --no-deps --format-version 1 --manifest-path "$1" |
     jq -r --arg root "$ROOT/" '.packages[]
       | [(.metadata.id_effect.tier // "-"), .name, (.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")),
+         (.metadata.id_effect.platform // "-"),
          ((.description // "") | gsub("\\|"; "\\|") | gsub("\n"; " "))] | @tsv'
 }
 
@@ -26,24 +27,31 @@ if [[ -f labs/Cargo.toml ]]; then
 fi
 
 table() {
-    local tier title badge
+    local tier title badge plat
     for spec in "core|Core" "runtime|Runtime and supervision" "integration|Integrations" "platform|Platform (batteries)" "maintenance|Maintenance (frozen API)" "labs|Labs (unpublished, no guarantees)"; do
         tier="${spec%%|*}"
         title="${spec#*|}"
         local section
         section="$(awk -F'\t' -v t="$tier" '$1 == t' <<<"$rows" | sort -t$'\t' -k2,2)"
         [[ -z "$section" ]] && continue
-        printf '\n**%s**\n\n| Crate | Version | Description |\n|-------|---------|-------------|\n' "$title"
-        while IFS=$'\t' read -r _ name path desc; do
+        printf '\n**%s**\n\n| Crate | Version | Platform | Description |\n|-------|---------|----------|-------------|\n' "$title"
+        while IFS=$'\t' read -r _ name path platform desc; do
             if [[ "$tier" == labs ]]; then
                 badge="unpublished"
             else
                 badge="[![crates.io](https://img.shields.io/crates/v/$name.svg)](https://crates.io/crates/$name)"
             fi
-            printf '| [`%s`](%s) | %s | %s |\n' "$name" "$path" "$badge" "$desc"
+            case "$platform" in
+                portable) plat="![portable](https://img.shields.io/badge/platform-native%20%2B%20wasm32-brightgreen)" ;;
+                native) plat="![native](https://img.shields.io/badge/platform-native-blue)" ;;
+                build) plat="![build](https://img.shields.io/badge/platform-host%20build-lightgrey)" ;;
+                *) plat="—" ;;
+            esac
+            printf '| [`%s`](%s) | %s | %s | %s |\n' "$name" "$path" "$badge" "$plat" "$desc"
         done <<<"$section"
     done
     printf '\nTiers and their quality bar: [ADR 0010](docs/adrs/0010-crate-tiers.md), [docs/QUALITY_BAR.md](docs/QUALITY_BAR.md).\n'
+    printf 'Platform: *native + wasm32* crates compile for the browser with default features off; *native* crates refuse wasm with a `compile_error!` naming the alternative ([ADR 0017](docs/adrs/0017-portable-by-default.md), [docs/PORTABILITY.md](docs/PORTABILITY.md)).\n'
 }
 
 generated="$(table)"

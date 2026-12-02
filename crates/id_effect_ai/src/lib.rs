@@ -12,7 +12,13 @@
 //! - **Testing** (`testing`, feature `test-util`): `ScriptedModel` replays deterministic
 //!   replies, tool calls, streams and failures, so CI never calls a vendor (ADR 0015 D8).
 //!
-//! Secure by default (ADR 0013): every HTTP call goes through id_effect_platform's client
+//! Portable (ADR 0017): the vendors call the platform `HttpClient` port
+//! (`id_effect_platform_core`), so with default features off the crate builds for the browser
+//! and takes any client, such as `id_effect_platform_web::FetchHttpClient`. The `native` feature
+//! (on by default) adds the reqwest client: `AiConfig::http`, `AiConfig::http_client` and the
+//! vendors' `from_config`. MCP (`mcp`, `mcp-http`) needs `native`.
+//!
+//! Secure by default (ADR 0013): every HTTP call goes through the platform client
 //! (SSRF policy, no redirects, timeouts, body caps); API keys are `id_effect_config::Secret`;
 //! prompts and completions are never logged or put on spans unless
 //! [`AiConfig::dangerous_log_prompts`] is taken (recorded in the posture registry); `max_tokens`
@@ -63,17 +69,17 @@ pub mod structured;
 pub mod tools;
 
 pub use chat::{
-  ChatMessage, ChatRequest, ChatResponse, ChatRole, LanguageModel, LanguageModelService,
-  MockLanguageModel, ToolCall, ToolDefinition, Usage, complete, provide_language_model,
-  provide_mock_language_model,
+  CacheControl, ChatMessage, ChatRequest, ChatResponse, ChatRole, LanguageModel,
+  LanguageModelService, MockLanguageModel, ResponseFormat, Temperature, ToolCall, ToolChoice,
+  ToolDefinition, Usage, complete, provide_language_model, provide_mock_language_model,
 };
 pub use config::{AiConfig, AiLimits, DANGEROUS_LOG_PROMPTS};
 pub use error::AiError;
 pub use http_util::{bearer_header, cursor_basic_auth_header, join_url};
 pub use retry::{default_ai_retry_schedule, retry_transient_ai_http};
 pub use stream::{
-  CompletionChunk, SseField, SseMessage, SseParser, complete_stream, decode_sse_event,
-  mock_chunk_stream,
+  CompletionChunk, SseField, SseMessage, SseParser, StreamAccumulator, ToolCallDelta,
+  complete_stream, decode_sse_event, mock_chunk_stream,
 };
 pub use tracing_util::{AI_SPAN, with_ai_request_span, with_ai_span};
 
