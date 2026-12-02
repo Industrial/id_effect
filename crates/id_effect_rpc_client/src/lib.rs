@@ -9,6 +9,10 @@
 //! - [`service`](mod@service) — what a generated `#[rpc::service]` client calls through: the
 //!   [`RpcTransport`](service::RpcTransport) trait, [`HttpTransport`](service::HttpTransport),
 //!   [`RpcCallError`](service::RpcCallError) and the `call_*` functions.
+//! - [`transport`] — the frame codec shared by the transports and, with feature `transport-web`,
+//!   the browser transports (`transport::web`): the RPC WebSocket over web-sys with credit
+//!   backpressure and session resume, `EventSource` streams and NDJSON streams over `fetch`.
+//!   WebTransport in the browser is deferred (see `transport::web`).
 //! - Everything of the contract ([`wire`], [`codec`], [`contract`], [`error_union`], …) is
 //!   re-exported from `id_effect_rpc_core`, at the same paths.
 //!
@@ -28,8 +32,10 @@
 //! | `sse` | subscriptions and server streams over server-sent events (`client::sse`) |
 //! | `native` | `id_effect_axum`'s `Problem` and request executor, as at 0.13.0 (native only) |
 //! | `transport-native` | `native`, plus the WebSocket client `client::ws` (tokio-tungstenite, rustls) |
+//! | `transport-web` | `sse`, plus the browser transports `transport::web` (web-sys `WebSocket`, `EventSource`, NDJSON over `fetch`) |
 //!
-//! With default features off this crate compiles for `wasm32-unknown-unknown`.
+//! With default features off (or `transport-web`) this crate compiles for
+//! `wasm32-unknown-unknown`.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -46,6 +52,7 @@ pub mod client;
 pub mod problem;
 mod run;
 pub mod service;
+pub mod transport;
 
 pub use client::{RpcClient, RpcClientConfig, RpcClientError};
 pub use problem::Problem;

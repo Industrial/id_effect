@@ -61,6 +61,8 @@ members = [
   "examples/reference/pipeline",
   # Compile-fail security cases (ADR 0010 Amendment 7); publish = false.
   "tests/security_compile_fail",
+  # 0.13.1 (e8): the browser interop test of id_effect_rpc_client's transport-web; publish = false.
+  "tests/rpc-web-interop",
 ]
 
 [workspace.package]

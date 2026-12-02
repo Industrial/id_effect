@@ -42,6 +42,18 @@ transport-native = [
   "tokio/io-util",
   "tokio/macros",
 ]
+# `transport-web`: the browser transports (`transport::web`, wasm32): the RPC WebSocket over
+# web-sys (`idrpc.json.v1`, credit backpressure, session resume), subscriptions and server streams
+# over `EventSource`, and NDJSON streams over `fetch` through the `HttpClientService` port. It
+# implies `sse` (an `EventSource` resume from an explicit cursor goes over the fetch reader).
+# Compiles on native too (so `--all-features` builds), where connecting fails.
+transport-web = [
+  "sse",
+  "dep:wasm-bindgen",
+  "dep:js-sys",
+  "dep:web-sys",
+  "dep:send_wrapper",
+]
 
 [dependencies]
 # Streams of frames and items. Same pin as id_effect_axum.
@@ -77,6 +89,21 @@ tungstenite = { version = "=0.29.0", optional = true, default-features = false, 
 # already use (one copy of each in `cargo tree -d`).
 rustls = { version = "0.23.46", optional = true }
 rustls-platform-verifier = { version = "=0.7.1", optional = true }
+# `transport-web`. wasm-bindgen is pinned to the wasm-bindgen-cli devenv supplies, like every
+# wasm crate of the workspace (the test runner and the bindings must be the same version).
+wasm-bindgen = { version = "=0.2.129", optional = true }
+js-sys = { version = "0.3", optional = true }
+web-sys = { version = "0.3", optional = true, features = [
+  "CloseEvent",
+  "Event",
+  "EventSource",
+  "EventTarget",
+  "MessageEvent",
+  "WebSocket",
+] }
+# JS handles are `!Send`; transports must be `Send`. On wasm32 there is one thread, so the
+# wrapper's runtime check never fires.
+send_wrapper = { version = "0.6", optional = true }
 
 [dev-dependencies]
 # Default features on native: the lazy tokio runtime.

@@ -187,6 +187,9 @@ pub enum RpcStream {
   /// Over server-sent events.
   #[cfg(feature = "sse")]
   Sse(sse::SseCall),
+  /// Over the browser's WebSocket (feature `transport-web`, when `transport-native` is off).
+  #[cfg(feature = "transport-web")]
+  WebSocketWeb(std::sync::Arc<tokio::sync::Mutex<crate::transport::web::WebWsCall>>),
 }
 
 impl std::fmt::Debug for RpcStream {
@@ -206,6 +209,11 @@ impl RpcStream {
       }
       #[cfg(feature = "sse")]
       Self::Sse(call) => call.next(),
+      #[cfg(feature = "transport-web")]
+      Self::WebSocketWeb(call) => {
+        let call = std::sync::Arc::clone(call);
+        id_effect::from_async(move || async move { Ok(call.lock().await.next().await) })
+      }
       #[allow(unreachable_patterns)]
       _ => id_effect::succeed(None),
     }
@@ -256,7 +264,8 @@ impl RpcClient {
 
   /// Open the subscription or server stream `tag` with `input` over the configured transport,
   /// resuming a subscription after `after`: a fresh WebSocket for [`TransportKind::WebSocket`]
-  /// (open a `ws::WsClient` to multiplex several), server-sent events through the
+  /// (open a `ws::WsClient` to multiplex several; in the browser, with feature `transport-web`
+  /// and without `transport-native`, a `transport::web::WebWsClient`), server-sent events through the
   /// `HttpClientService` for [`TransportKind::Sse`]. [`TransportKind::Http`], or a transport whose
   /// feature is off, fails with [`RpcClientError::Transport`].
   pub fn subscribe<R, I>(
@@ -279,6 +288,17 @@ impl RpcClient {
           let client = ws::WsClient::connect(&url).await?;
           let call = client.open(&tag, input, after).await?;
           Ok(RpcStream::WebSocket(std::sync::Arc::new(
+            tokio::sync::Mutex::new(call),
+          )))
+        })
+      }
+      #[cfg(all(feature = "transport-web", not(feature = "transport-native")))]
+      TransportKind::WebSocket => {
+        let url = self.config.ws_url();
+        id_effect::from_async(move || async move {
+          let client = crate::transport::web::WebWsClient::connect(&url).await?;
+          let call = client.open(&tag, input, after)?;
+          Ok(RpcStream::WebSocketWeb(std::sync::Arc::new(
             tokio::sync::Mutex::new(call),
           )))
         })

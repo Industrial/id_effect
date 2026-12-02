@@ -218,6 +218,8 @@ pub trait RpcTransport: Clone + Send + Sync + 'static {
   }
 }
 
+#[cfg(feature = "transport-web")]
+pub(crate) use http_transport::decode_body;
 pub use http_transport::{HttpHeaderError, HttpTransport};
 
 mod http_transport {
@@ -383,7 +385,7 @@ mod http_transport {
     }
   }
 
-  pub(super) fn decode_body(status: u16, body: &[u8]) -> Result<WireExit, TransportError> {
+  pub(crate) fn decode_body(status: u16, body: &[u8]) -> Result<WireExit, TransportError> {
     if let Ok(result) = serde_json::from_slice::<WireResult>(body) {
       return Ok(result.exit);
     }

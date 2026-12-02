@@ -26,7 +26,7 @@ use id_effect::Exit;
 const MAX_EVENT_BYTES: usize = 2 * MAX_FRAME_BYTES;
 
 /// Percent-encode `text` for a query string (RFC 3986 unreserved characters pass).
-fn percent_encode(text: &str) -> String {
+pub(crate) fn percent_encode(text: &str) -> String {
   let mut out = String::with_capacity(text.len());
   for b in text.bytes() {
     if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {

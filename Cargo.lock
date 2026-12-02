@@ -3302,14 +3302,18 @@ dependencies = [
  "id_effect_config",
  "id_effect_platform_core",
  "id_effect_rpc_core",
+ "js-sys",
  "rustls",
  "rustls-platform-verifier",
+ "send_wrapper",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
  "tungstenite",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]
@@ -5492,6 +5496,28 @@ dependencies = [
  "quote",
  "serde_json",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "rpc_web_interop"
+version = "0.13.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "gloo-timers",
+ "id_effect",
+ "id_effect_axum",
+ "id_effect_platform_core",
+ "id_effect_platform_web",
+ "id_effect_rpc_client",
+ "id_effect_rpc_core",
+ "id_effect_rpc_server",
+ "id_effect_wasm",
+ "serde_json",
+ "tokio",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+ "web-sys",
 ]
 
 [[package]]

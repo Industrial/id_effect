@@ -63,6 +63,20 @@ tasks:
     options:
       cache: true
       outputStyle: buffer-only-failure
+  browser:
+    description: 'The transport-web interop test: wasm clients in headless Chromium and Firefox against a native RPC server (tests/rpc-web-interop/run.sh)'
+    deps: ['effect:ci-format', '~:clippy']
+    command: 'bash'
+    args:
+      - '-c'
+      - 'cd ../.. && bash tests/rpc-web-interop/run.sh'
+    inputs:
+      - 'Cargo.toml'
+      - 'src/**/*.rs'
+      - '/tests/rpc-web-interop/**/*'
+    options:
+      cache: true
+      outputStyle: buffer-only-failure
   build:
     deps: ['effect:ci-format', '^:build', '~:test']
     command:

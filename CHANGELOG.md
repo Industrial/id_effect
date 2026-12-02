@@ -86,6 +86,22 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   `transport-native` adds the tokio-tungstenite WebSocket client (`client::ws`); `native` keeps
   `id_effect_axum`'s `Problem` and executor. With default features off it compiles on wasm32
   (tokio's `sync` channels only, no runtime).
+- `id_effect_rpc_client` feature `transport-web` (e8): the browser transports in
+  `transport::web`. `WebWsClient` carries every procedure kind over a web-sys `WebSocket`
+  (subprotocol `idrpc.json.v1`), honours the server's credit backpressure both ways, and, when
+  built with `WebWsConfig::resumable(true)`, keeps server streams and two-way streams across a
+  lost socket and resumes them from the session replay buffer through `WebWsClient::reconnect`.
+  `EventSourceTransport` and `EventSourceCall` read server streams and subscriptions from an
+  `EventSource`; the browser's own reconnect resumes a subscription with `Last-Event-ID`.
+  `FetchTransport` sends queries and mutations as batched `POST /rpc` calls, reads server streams
+  as NDJSON, and sends client streams as NDJSON bodies, all through the `HttpClientService` port
+  (`fetch` with `id_effect_platform_web`). `RpcClient::subscribe` over `TransportKind::WebSocket`
+  uses the browser socket when `transport-native` is off. JSON only; WebTransport in the browser
+  is deferred.
+- `tests/rpc-web-interop` (e8, `publish = false`): the Rust-wasm twin of the RPC browser test.
+  `run.sh` starts a native RPC server and runs the wasm client against it in headless Chromium and
+  Firefox: query, mutation, server, client and two-way streams, and subscriptions, over the
+  WebSocket, `fetch` and `EventSource`, with a forced disconnect resumed mid-stream.
 - `id_effect_rpc_server` (native, e6): the registry, handlers, `RpcServer`, `LocalTransport`,
   the WebSocket, SSE, WebTransport and mesh transports, channels, subscriptions, batches,
   cancellation, idempotency, resume, OpenAPI and AsyncAPI.

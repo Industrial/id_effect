@@ -1,0 +1,59 @@
+[package]
+name = "rpc_web_interop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Browser interop test of id_effect_rpc_client's transport-web: Rust-wasm clients in headless Chromium and Firefox against a native id_effect_rpc server"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# The native RPC server the browser tests call (`run.sh` starts it and passes its URL to the wasm
+# build as ID_EFFECT_RPC_INTEROP_URL). On wasm32 it is an empty `main`.
+[[bin]]
+name = "rpc-web-interop-server"
+path = "src/bin/server.rs"
+
+[dependencies]
+id_effect = { path = "../../crates/id_effect", default-features = false }
+id_effect_rpc_core = { path = "../../crates/id_effect_rpc_core" }
+serde_json = "1"
+
+# The server: native only, so the wasm32 test build never compiles axum or tokio's runtime.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+axum = "0.8.9"
+id_effect_axum = { path = "../../crates/id_effect_axum" }
+id_effect_rpc_server = { path = "../../crates/id_effect_rpc_server", features = [
+  "ws",
+  "sse",
+] }
+tokio = { version = "1", features = [
+  "macros",
+  "rt-multi-thread",
+  "net",
+  "time",
+  "signal",
+] }
+
+# The browser tests (tests/browser.rs): the Rust client in the page.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+futures-util = { version = "=0.3.34", default-features = false, features = [
+  "std",
+] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+id_effect_platform_core = { path = "../../crates/id_effect_platform_core" }
+id_effect_platform_web = { path = "../../crates/id_effect_platform_web" }
+id_effect_rpc_client = { path = "../../crates/id_effect_rpc_client", default-features = false, features = [
+  "transport-web",
+] }
+id_effect_wasm = { path = "../../crates/id_effect_wasm" }
+tokio = { version = "1", default-features = false, features = ["sync"] }
+wasm-bindgen = "=0.2.129"
+wasm-bindgen-test = "0.3"
+web-sys = { version = "0.3", features = ["console"] }
+
+[package.metadata.id_effect]
+# ADR 0010 crate tier — checked by scripts/tier-conformance.sh
+tier = "example"
