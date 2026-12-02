@@ -663,7 +663,7 @@ jobs:
   # are the format and clippy gates moon-ci already ran). wasm-bindgen-test-runner through
   # .cargo/config.toml, in the runner's Chrome and Firefox, headless; wasm-bindgen-cli at the
   # Cargo.lock pin (=0.2.129).
-  # Not in ci-pass until it has been green twice.
+  # In ci-pass since it was green twice in a row (PR #274, 2026-12-02).
   # ──────────────────────────────────────────────────────────────────────────
   browser:
     name: Browser suites (Chrome, Firefox)
@@ -1066,6 +1066,7 @@ jobs:
       - rpc
       - breadth
       - portability
+      - browser
       - labs
       - minimal-versions
       - validate-packaging

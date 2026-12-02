@@ -122,5 +122,8 @@ path = "examples/010_local_transport.rs"
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh. The tier of id_effect_rpc, which
 # re-exports it; the Relay reference app reaches it through the facade (check P).
 tier = "platform"
+# The RPC integration suite stays in the facade that re-exports this crate (e6: its test files
+# pass unchanged through id_effect_rpc), so tier-conformance credits it here (owner, 2026-12-02).
+tests-in = ["crates/id_effect_rpc"]
 # ADR 0017 §5 — checked by scripts/portability-check.sh.
 platform = "native"

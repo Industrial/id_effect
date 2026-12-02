@@ -64,7 +64,7 @@ known_tier() {
 fail_total=0
 printf '%-26s %-12s %-6s %s\n' CRATE TIER RESULT DETAILS
 
-while IFS=$'\t' read -r name manifest tier publish; do
+while IFS=$'\t' read -r name manifest tier publish tests_in; do
     if ((${#filter[@]})) && [[ ! " ${filter[*]} " == *" $name "* ]]; then
         continue
     fi
@@ -104,13 +104,25 @@ while IFS=$'\t' read -r name manifest tier publish; do
         ((stubs > 0)) && fails+=("S:stub-markers=$stubs")
         # N: test density
         src_lines="$(count -v '^\s*$' "$dir/src")"
-        tests="$(count -e '#\[(tokio::)?test\b' -e '#\[rstest\b' -e '#\[wasm_bindgen_test\b' -e 'proptest!' --glob '!**/target/**' "$dir")"
+        test_patterns=(-e '#\[(tokio::)?test\b' -e '#\[rstest\b' -e '#\[wasm_bindgen_test\b' -e 'proptest!')
+        tests="$(count "${test_patterns[@]}" --glob '!**/target/**' "$dir")"
+        # `[package.metadata.id_effect] tests-in = ["crates/x"]`: the tests of a facade that
+        # re-exports this crate exercise it too (the id_effect_rpc facade keeps the RPC suite
+        # that rpc_client and rpc_server split out of it, owner decision 2026-12-02). Only its
+        # tests/ directory counts, and the credit is shown in the output.
+        credited=""
+        for extra in $tests_in; do
+            [[ -d "$ROOT/$extra/tests" ]] || { fails+=("N:tests-in-missing=$extra"); continue; }
+            more="$(count "${test_patterns[@]}" "$ROOT/$extra/tests")"
+            tests=$((tests + more))
+            credited+=" +$more:$extra"
+        done
         per="$(density_for "$tier")"
         need=$(( (src_lines + per - 1) / per ))
         if (( tests < need )); then
-            fails+=("N:tests=$tests<need=$need(src=$src_lines)")
+            fails+=("N:tests=$tests${credited:+(incl$credited)}<need=$need(src=$src_lines)")
         else
-            notes+=("tests=$tests/src=$src_lines")
+            notes+=("tests=$tests${credited:+(incl$credited)}/src=$src_lines")
         fi
     fi
 
@@ -149,7 +161,7 @@ while IFS=$'\t' read -r name manifest tier publish; do
         details="${notes[*]:-}"
     fi
     printf '%-26s %-12s %-6s %s\n' "$name" "$tier" "$result" "$details"
-done < <(jq -r '.packages[] | [.name, .manifest_path, (.metadata.id_effect.tier // ""), (.publish | tojson)] | @tsv' <<<"$meta" | sort)
+done < <(jq -r '.packages[] | [.name, .manifest_path, (.metadata.id_effect.tier // ""), (.publish | tojson), ((.metadata.id_effect["tests-in"] // []) | join(" "))] | @tsv' <<<"$meta" | sort)
 
 echo
 if ((fail_total > 0)); then
