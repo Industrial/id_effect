@@ -102,3 +102,5 @@ all-features = true
 # rule 4): the Pipeline reference app's back office depends on it (check P,
 # r13-w7-pipeline-backoffice).
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

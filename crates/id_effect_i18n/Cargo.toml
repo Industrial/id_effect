@@ -88,3 +88,5 @@ all-features = true
 # extraction labels and MCP tool descriptions in en/de) and runs it in CI (job
 # `reference-pipeline`; ADR 0012 rule 4, check P).
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "portable"

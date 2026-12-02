@@ -160,3 +160,5 @@ required-features = ["native", "cursor"]
 # r13-w6-pipeline: the Pipeline reference app depends on it (kit features `ai`, `embeddings`,
 # `mcp`) and runs it in CI (job `reference-pipeline`; ADR 0012 rule 4, check P).
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "portable"

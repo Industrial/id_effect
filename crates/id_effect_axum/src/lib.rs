@@ -85,6 +85,13 @@
 #![allow(unknown_lints)]
 #![allow(effect_no_async_fn_application)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_axum is native-only: it is an HTTP server host on axum and hyper. In the browser, \
+   call the server through id_effect_rpc_client."
+);
+
 pub mod body;
 pub mod channel_bridge;
 pub mod client_ip;

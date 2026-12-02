@@ -68,6 +68,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_platform is native-only: it needs sockets, the file system and subprocesses. In \
+   the browser, use id_effect_platform_core with id_effect_platform_web."
+);
+
 #[cfg(feature = "auth")]
 pub mod auth;
 pub mod command;

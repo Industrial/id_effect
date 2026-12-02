@@ -107,6 +107,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_kit is native-only: it bundles the native batteries. In the browser, depend on the \
+   portable crates directly (docs/PORTABILITY.md)."
+);
+
 pub mod graph;
 pub mod posture;
 pub mod prelude;

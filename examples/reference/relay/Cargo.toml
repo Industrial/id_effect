@@ -82,3 +82,5 @@ tokio = { version = "1", features = ["io-util", "process"] }
 # ADR 0010 crate tier (Amendment 8) — checked by scripts/tier-conformance.sh. The Relay is the
 # CI-tested consumer that moves id_effect_rpc to tier `platform` (check P).
 tier = "example"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

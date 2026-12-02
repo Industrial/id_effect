@@ -94,6 +94,24 @@ tasks:
     options:
       cache: false
       outputStyle: buffer-only-failure
+  portability:
+    description: >-
+      ADR 0017 §5 marking (CI job portability): every crate declares platform = portable | native | build; portable crates compile on wasm32-unknown-unknown with default features off; native crates start with a compile_error! guard that is their first error on wasm32; docs/PORTABILITY.md and the README crate table match. Regenerate the PORTABILITY.md table with scripts/portability-check.sh --docs.
+    command: 'bash'
+    args: ['scripts/portability-check.sh']
+    inputs:
+      - 'scripts/portability-check.sh'
+      - 'scripts/readme-crates.sh'
+      - 'docs/PORTABILITY.md'
+      - 'README.md'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '**/Cargo.toml'
+      - '**/*.rs'
+      - '!target/**/*'
+    options:
+      cache: false
+      outputStyle: buffer-only-failure
   parity-checklist:
     description: 'Validate Effect.ts upstream parity checklist and UPSTREAM-VERSION pin'
     command: 'bash'

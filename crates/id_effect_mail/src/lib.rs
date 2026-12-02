@@ -88,6 +88,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_mail is native-only: it sends mail over SMTP sockets. In the browser, call the \
+   server through id_effect_rpc_client."
+);
+
 use std::fmt;
 
 #[cfg(feature = "auth")]

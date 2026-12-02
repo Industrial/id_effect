@@ -6,6 +6,13 @@
 //! `rust,ignore` with a one-line reason comment above it. Run with
 //! `cargo test --doc -p book_snippets`.
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "book_snippets is native-only: the book's snippets use tokio, sockets and databases. In the \
+   browser, see examples/wasm-counter."
+);
+
 mod cookbook;
 mod part1;
 mod part2;

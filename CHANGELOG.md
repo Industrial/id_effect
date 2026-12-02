@@ -182,6 +182,23 @@ compiles on `wasm32-unknown-unknown`, and code that cannot run there is marked n
   Required for programs that depend on `id_effect` with `default-features = false`.
 - `scripts/portability-audit.sh` (e0): checks every workspace member on wasm32 with default
   features off and records its blockers.
+- Platform marking (e9, ADR 0017 §5). Every workspace member declares
+  `[package.metadata.id_effect] platform = "portable" | "native" | "build"`: 22 portable, 25
+  native, 4 build (the proc macros, the `id-effect` tool and the trybuild harness).
+  - Every native crate starts with `#[cfg(target_family = "wasm")] compile_error!("<crate> is
+    native-only: <why>. In the browser, <alternative>.")`, for example "id_effect_tokio is
+    native-only: it runs effects on tokio's multi-thread runtime. In the browser, run effects
+    with id_effect_wasm."
+  - `scripts/portability-check.sh` (moon task `effect:portability`, CI job `portability`, part
+    of `CI Pass`) checks each portable crate with `cargo check --target wasm32-unknown-unknown
+    --no-default-features`, and checks that each native crate root fails on wasm32 with its guard
+    as the first error. It also checks that the generated tables are current.
+  - `docs/PORTABILITY.md`'s crate table is generated (`portability-check.sh --docs`), and the
+    README crate table has a Platform column (`scripts/readme-crates.sh`).
+  - `id_effect_sql` and the `id_effect_rpc` facade are portable with default features off.
+    `id_effect_events` depends on the `SqlClient` port, and the drivers are features.
+  - CI job `browser` runs the id_effect_wasm, id_effect_platform_web and rpc-web-interop suites in
+    the runner's Chrome and Firefox. It is not part of `CI Pass` until it has been green twice.
 - `id_effect_ai` streaming tool loop and request options (e13):
   - `ChatRequest` gains `temperature` (`with_temperature`, validated to 0–2; the Anthropic
     adapter refuses values above 1), `tool_choice` (`ToolChoice::{Auto, None, Required, Tool}`)

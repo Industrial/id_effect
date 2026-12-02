@@ -34,3 +34,5 @@ wasm-bindgen-test = "0.3"
 [package.metadata.id_effect]
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh
 tier = "core"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "portable"

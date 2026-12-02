@@ -190,3 +190,5 @@ required-features = ["http3"]
 # r12-w7-relay: the Relay reference app depends on it and runs it in CI (ADR 0012 rule 4,
 # check P).
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "portable"

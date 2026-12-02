@@ -38,6 +38,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_tokio is native-only: it runs effects on tokio's multi-thread runtime. In the \
+   browser, run effects with id_effect_wasm."
+);
+
 use id_effect::time::Instant;
 use std::fmt;
 use std::future::Future;

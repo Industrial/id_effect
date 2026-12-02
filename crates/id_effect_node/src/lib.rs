@@ -7,6 +7,13 @@
 
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_node is native-only: the process mesh needs native sockets. In the browser, call \
+   the server through id_effect_rpc_client."
+);
+
 pub mod control;
 pub mod delivery;
 pub mod discovery;

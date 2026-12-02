@@ -318,3 +318,5 @@ all-features = true
 # ADR 0010 crate tier — checked by scripts/tier-conformance.sh. Platform (ADR 0010 Amendment 4,
 # ADR 0012): the Ledger reference app under examples/reference/ depends on it.
 tier = "platform"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

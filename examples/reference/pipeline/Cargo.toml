@@ -87,3 +87,5 @@ tokio = { version = "1", features = ["io-util"] }
 # CI-tested consumer that moves id_effect_ai and id_effect_i18n (r13-w6-pipeline) and
 # id_effect_admin (r13-w7-pipeline-backoffice) to tier `platform` (check P).
 tier = "example"
+# ADR 0017 §5 — checked by scripts/portability-check.sh.
+platform = "native"

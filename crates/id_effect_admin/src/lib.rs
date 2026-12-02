@@ -95,6 +95,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_admin is native-only: it serves the back office over axum. In the browser, call \
+   the server through id_effect_rpc_client."
+);
+
 pub mod audit;
 pub mod bulk;
 mod detail;

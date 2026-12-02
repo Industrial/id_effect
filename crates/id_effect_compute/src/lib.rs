@@ -32,6 +32,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_compute is native-only: the Compute Fabric needs OS threads (rayon) and sysinfo. \
+   In the browser, leave id_effect's `compute` feature off; `par` then runs serially."
+);
+
 pub use id_effect::compute::{
   AdaptiveContext, AdmissionController, AdmissionGuard, Admit, ComputeFabric, CpuSpreadBucket,
   FabricGovernor, FabricJobSpec, FiberPool, MetricMode, MetricPolicy, MockTelemetry,

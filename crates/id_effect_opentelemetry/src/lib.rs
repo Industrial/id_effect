@@ -23,6 +23,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_opentelemetry is native-only: it exports over OTLP with native sockets. In the \
+   browser, log through id_effect_logger."
+);
+
 mod axum;
 #[cfg(feature = "platform")]
 mod client;

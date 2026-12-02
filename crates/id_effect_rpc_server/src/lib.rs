@@ -46,6 +46,13 @@
 #![deny(missing_docs)]
 #![allow(clippy::missing_panics_doc)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_rpc_server is native-only: it serves RPC over axum and native sockets. In the \
+   browser, call the server through id_effect_rpc_client."
+);
+
 /// The README's example runs as a doctest.
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

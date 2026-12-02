@@ -31,6 +31,13 @@
 // this crate's signatures; naming each one would hide exactly what they show.
 #![allow(clippy::type_complexity)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "http_showcase is native-only: it is an HTTP server. In the browser, see \
+   examples/wasm-counter."
+);
+
 pub mod application;
 pub mod bootstrap;
 pub mod domain;

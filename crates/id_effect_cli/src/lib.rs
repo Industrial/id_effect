@@ -49,6 +49,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+// ADR 0017 §5: a native-only crate refuses wasm targets and names the portable alternative.
+#[cfg(target_family = "wasm")]
+compile_error!(
+  "id_effect_cli is native-only: it drives a terminal process. In the browser, run effects with \
+   id_effect_wasm."
+);
+
 #[cfg(feature = "completions")]
 pub mod completions;
 mod exit_code;
