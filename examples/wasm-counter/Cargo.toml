@@ -28,3 +28,7 @@ web-sys = { version = "0.3", features = [
 [dev-dependencies]
 gloo-timers = { version = "0.3", features = ["futures"] }
 wasm-bindgen-test = "0.3"
+
+[package.metadata.id_effect]
+# ADR 0010 crate tier — checked by scripts/tier-conformance.sh
+tier = "example"

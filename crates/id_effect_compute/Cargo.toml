@@ -25,7 +25,7 @@ id_effect = { path = "../id_effect", version = "0.13.0", default-features = fals
 ] }
 
 [dev-dependencies]
-id_effect = { path = "../id_effect", version = "0.13.0", features = [
+id_effect = { path = "../id_effect", features = [
   "compute",
 ] }
 
