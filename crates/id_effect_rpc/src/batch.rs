@@ -59,8 +59,9 @@ use id_effect_axum::middleware::rate_limit::RateLimitCharge;
 use id_effect_axum::route::Problem;
 use id_effect_axum::{ClientIp, TrustedProxies};
 use serde::Deserializer as _;
-use serde::de::{Error as _, IgnoredAny, SeqAccess, Visitor};
+use serde::de::{Error as _, SeqAccess, Visitor};
 use serde_json::Value;
+use serde_json::value::RawValue;
 use tracing::Instrument as _;
 
 use crate::cancel::{CallControl, effective_deadline, requested_deadline};
@@ -73,8 +74,8 @@ use crate::idempotency::{
   parse_key, payload_digest,
 };
 use crate::registry::RpcMethodEntry;
-use crate::server::RpcServer;
 use crate::server::dispatch::{self, Rejection};
+use crate::server::{RpcServer, is_effect_ts_request};
 use crate::wire::{
   Batch, CallId, InputIssue, MAX_BATCH_BYTES, MAX_BATCH_CALLS, RpcFailure, WireCall, WireExit,
   WireResult,
@@ -251,29 +252,29 @@ impl BatchError {
   }
 }
 
-/// Counts the elements of a JSON array without decoding them, stopping past `max`.
-struct Count<'a> {
+/// Borrows the elements of a JSON array without decoding them, stopping past `max`.
+struct BatchMembers<'a> {
   max: usize,
   over: &'a Cell<bool>,
 }
 
-impl<'de> Visitor<'de> for Count<'_> {
-  type Value = usize;
+impl<'de> Visitor<'de> for BatchMembers<'_> {
+  type Value = Vec<&'de RawValue>;
 
   fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("a JSON array of rpc calls")
   }
 
-  fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<usize, A::Error> {
-    let mut n = 0;
-    while seq.next_element::<IgnoredAny>()?.is_some() {
-      n += 1;
-      if n > self.max {
+  fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+    let mut members = Vec::new();
+    while let Some(member) = seq.next_element::<&RawValue>()? {
+      if members.len() >= self.max {
         self.over.set(true);
         return Err(A::Error::custom("too many calls"));
       }
+      members.push(member);
     }
-    Ok(n)
+    Ok(members)
   }
 }
 
@@ -289,32 +290,40 @@ pub fn decode_batch(bytes: &[u8], max_calls: usize, max_bytes: usize) -> Result<
   }
   let over = Cell::new(false);
   let mut de = serde_json::Deserializer::from_slice(bytes);
-  let counted = de
-    .deserialize_seq(Count {
+  let members = de
+    .deserialize_seq(BatchMembers {
       max: max_calls,
       over: &over,
     })
-    .and_then(|n| de.end().map(|()| n));
-  let count = match counted {
-    Ok(n) => n,
+    .and_then(|members| de.end().map(|()| members));
+  let members = match members {
+    Ok(members) => members,
     Err(_) if over.get() => return Err(BatchError::TooManyCalls { max: max_calls }),
     Err(err) => return Err(BatchError::Malformed(err.to_string())),
   };
-  if count == 0 {
+  if members.is_empty() {
     return Err(BatchError::Empty);
   }
   // Payloads with serde_json's raw-value key are refused (`StrictValue`).
-  let calls: Batch<StrictValue> =
-    serde_json::from_slice(bytes).map_err(|err| BatchError::Malformed(err.to_string()))?;
-  let calls: Batch = calls
+  let calls: Batch = members
     .into_iter()
-    .map(|call| WireCall {
-      id: call.id,
-      tag: call.tag,
-      v: call.v,
-      payload: call.payload.0,
+    .map(|member| {
+      let text = member.get();
+      if is_effect_ts_request(text.as_bytes()) {
+        return Err(BatchError::Malformed(
+          "Effect TS RPC messages cannot be batched".to_owned(),
+        ));
+      }
+      let call: WireCall<StrictValue> =
+        serde_json::from_str(text).map_err(|err| BatchError::Malformed(err.to_string()))?;
+      Ok(WireCall {
+        id: call.id,
+        tag: call.tag,
+        v: call.v,
+        payload: call.payload.0,
+      })
     })
-    .collect();
+    .collect::<Result<_, _>>()?;
   let mut seen = HashSet::with_capacity(calls.len());
   for (index, call) in calls.iter().enumerate() {
     let Some(id) = call.id else {

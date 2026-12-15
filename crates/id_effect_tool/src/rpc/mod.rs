@@ -7,6 +7,7 @@
 //! `gen ts` writes a typed TypeScript client ([`gen_ts`]): `client.ts`, `types.ts` and
 //! `runtime.ts`, plain TypeScript with no runtime dependency. Exit codes: `0` written, `1` the
 //! contract could not be read or turned into TypeScript, or a file could not be written.
+//! `gen effect-ts` writes Effect v4 schemas and the unary RPC group from the same contract.
 //!
 //! ```text
 //! id-effect rpc check --contract rpc.contract.json --against v0.11.0:rpc.contract.json
@@ -20,6 +21,7 @@
 //! usage error or an unreadable contract.
 
 pub mod check;
+pub mod gen_effect_ts;
 pub mod gen_ts;
 
 use std::fmt;
@@ -43,7 +45,7 @@ pub struct RpcArgs {
 #[derive(Debug, Subcommand)]
 #[non_exhaustive]
 pub enum RpcCommand {
-  /// Generate a client from a service contract (`gen ts`: TypeScript).
+  /// Generate TypeScript bindings from a service contract.
   Gen(GenArgs),
   /// Compare a contract with the previous one (a file or `<git-ref>:<path>`) and fail on a
   /// breaking change within a published version; `--generated` also checks the TypeScript client.
@@ -58,13 +60,15 @@ pub struct GenArgs {
   pub target: GenTarget,
 }
 
-/// The languages `id-effect rpc gen` writes clients in.
+/// The formats `id-effect rpc gen` writes.
 #[derive(Debug, Subcommand)]
 #[non_exhaustive]
 pub enum GenTarget {
   /// A typed TypeScript client (client.ts, types.ts, runtime.ts): batching per microtask,
   /// WebTransport, then WebSocket, then SSE + POST, reconnect and resume, AbortSignal.
   Ts(GenTsArgs),
+  /// Effect v4 runtime schemas and a versioned unary RpcGroup (rpc.generated.ts).
+  EffectTs(GenEffectTsArgs),
 }
 
 /// Arguments of `id-effect rpc gen ts`.
@@ -74,6 +78,17 @@ pub struct GenTsArgs {
   #[arg(long, value_name = "FILE")]
   pub contract: PathBuf,
   /// The directory to write client.ts, types.ts and runtime.ts into (created when missing).
+  #[arg(long, value_name = "DIR")]
+  pub out: PathBuf,
+}
+
+/// Arguments of `id-effect rpc gen effect-ts`.
+#[derive(Debug, Args)]
+pub struct GenEffectTsArgs {
+  /// The service contract (`rpc.contract.json`, from `XService::contract()`).
+  #[arg(long, value_name = "FILE")]
+  pub contract: PathBuf,
+  /// The directory to write rpc.generated.ts into (created when missing).
   #[arg(long, value_name = "DIR")]
   pub out: PathBuf,
 }
@@ -143,6 +158,18 @@ pub fn run(args: &RpcArgs, out: &mut dyn Write, err: &mut dyn Write) -> ExitCode
         for path in paths {
           let _ = writeln!(out, "wrote {}", path.display());
         }
+        ExitCode::SUCCESS
+      }
+      Err(e) => {
+        let _ = writeln!(err, "error: {e}");
+        ExitCode::FAILURE
+      }
+    },
+    RpcCommand::Gen(GenArgs {
+      target: GenTarget::EffectTs(args),
+    }) => match gen_effect_ts::generate_to(&args.contract, &args.out) {
+      Ok(path) => {
+        let _ = writeln!(out, "wrote {}", path.display());
         ExitCode::SUCCESS
       }
       Err(e) => {

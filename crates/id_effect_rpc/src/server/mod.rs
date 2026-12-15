@@ -4,7 +4,8 @@
 //!
 //! Three routes (see [`http`](self) for what each kind answers on each):
 //!
-//! - `POST /rpc` — one `WireCall` envelope (query or mutation);
+//! - `POST /rpc` — a `WireCall` envelope, a legacy JSON batch, or one Effect TS JSON
+//!   `Request` with a versioned tag such as `Greeter.greet@1` (queries and mutations);
 //! - `POST /rpc/{tag}` — the input as the body: queries, mutations, server streams (NDJSON
 //!   response), client streams (NDJSON request);
 //! - `GET /rpc/{tag}?input=<json>` — queries, with an ETag and `If-None-Match` → 304; with
@@ -43,6 +44,7 @@
 //! [`MemoryIdempotencyStore`] (24 h, 100,000 keys).
 
 pub mod dispatch;
+mod effect_ts;
 mod http;
 
 use std::fmt;
@@ -60,6 +62,7 @@ pub use crate::cancel::DEFAULT_MAX_DEADLINE;
 use crate::idempotency::{IdempotencyStore, MemoryIdempotencyStore};
 use crate::protocol::RPC_DISPATCH_PATH;
 use crate::registry::RpcGroup;
+pub(crate) use effect_ts::is_effect_ts_request;
 use http::Route;
 
 /// Default cap on a request body (1 MiB), checked before the body is buffered.

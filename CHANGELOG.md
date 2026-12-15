@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- The RPC `POST` endpoint also accepts single-call Effect TS v4 JSON requests for queries and
+  mutations ([#276](https://github.com/Industrial/id_effect/issues/276)). The `effect-ts` generation
+  target emits runtime schemas and a typed `RpcGroup` with versioned tags from the existing contract.
+
 ### Changed
 
 - **The UI recipe is Dioxus** (issue #237; owner decision 2026-11-28; ADR 0012 Amendment 1 for
