@@ -171,7 +171,7 @@ pub fn generate(contract: &Contract) -> Result<Vec<TsFile>, GenTsError> {
 // Names
 // ---------------------------------------------------------------------------------------------
 
-const KEYWORDS: &[&str] = &[
+pub(super) const KEYWORDS: &[&str] = &[
   "abstract",
   "any",
   "as",
@@ -264,7 +264,7 @@ fn ident(text: &str) -> String {
 }
 
 /// A TypeScript identifier for `text`: [`ident`], `_` in front of a leading digit.
-fn ts_ident(text: &str) -> String {
+pub(super) fn ts_ident(text: &str) -> String {
   let out = ident(text);
   if out.starts_with(|c: char| c.is_ascii_digit()) {
     format!("_{out}")
@@ -274,7 +274,7 @@ fn ts_ident(text: &str) -> String {
 }
 
 /// `all_titles` → `AllTitles`, `todos` → `Todos`.
-fn pascal(text: &str) -> String {
+pub(super) fn pascal(text: &str) -> String {
   let mut out = String::new();
   for part in text.split(|c: char| !c.is_ascii_alphanumeric()) {
     let mut chars = part.chars();
@@ -307,7 +307,7 @@ fn key_segments(key: &str) -> Vec<String> {
 
 /// Base names of definition keys: the last `::` segment, or the shortest suffix no other key
 /// shares (`openapi`'s rule, joined with `.` there).
-fn def_names(keys: &[&str]) -> BTreeMap<String, String> {
+pub(super) fn def_names(keys: &[&str]) -> BTreeMap<String, String> {
   let segments: Vec<Vec<String>> = keys.iter().map(|k| key_segments(k)).collect();
   let suffix = |segs: &[String], n: usize| segs[segs.len().saturating_sub(n)..].join(".");
   let mut out = BTreeMap::new();
@@ -694,7 +694,7 @@ fn push_doc(out: &mut String, indent: &str, text: &str) {
 }
 
 /// A TypeScript string literal (JSON's escaping is valid TypeScript).
-fn literal(text: &str) -> String {
+pub(super) fn literal(text: &str) -> String {
   serde_json::to_string(text).unwrap_or_default()
 }
 

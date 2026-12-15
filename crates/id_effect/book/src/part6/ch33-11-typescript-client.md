@@ -168,3 +168,53 @@ The client's own tests (`crates/id_effect_tool/tests/ts`) run under Deno, pinned
 CI, against a real server on loopback: `deno check` type-checks the generated files and the tests,
 and `deno test` runs every kind, batching, the SSE fallback, cancellation and resume after a cut
 socket. `cargo nextest run -p id_effect_tool --test rpc_gen_ts` starts the server and runs them.
+
+## Effect TS v4
+
+Use `id-effect rpc gen effect-ts` for Effect TS applications. It writes `rpc.generated.ts`, which
+exports an `Api` group with runtime schemas for the inputs, results, and errors of queries and
+mutations. Use the same contract for generation and for mounting the server. Select one version per
+unary procedure tag.
+
+```text
+id-effect rpc gen effect-ts --contract rpc.contract.json --out web/src/rpc
+```
+
+Enable Effect TS on the server's envelope route. Include the trailing slash in the mount path
+because Effect's HTTP client joins the base URL with an empty request path.
+
+```rust,ignore
+let router = RpcServer::new(group)
+  .with_path("/effect-rpc/")
+  .with_effect_ts(&contract)?
+  .mount_default();
+```
+
+Use the stock client with `effect` 4.2.1 and add the `x-rpc: 1` HTTP header through the HTTP layer.
+Call methods on the client within an Effect scope.
+
+```typescript
+import { Effect, Layer } from "effect";
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { RpcClient, RpcSerialization } from "effect/rpc";
+import { Api } from "./rpc/rpc.generated.ts";
+
+const protocol = RpcClient.layerProtocolHttp({
+  url: "https://api.example.com/effect-rpc/",
+  transformClient: HttpClient.mapRequest(HttpClientRequest.setHeader("x-rpc", "1")),
+}).pipe(Layer.provide([FetchHttpClient.layer, RpcSerialization.layerJson]));
+
+const getTodo = Effect.scoped(Effect.gen(function* () {
+  const client = yield* RpcClient.make(Api);
+  return yield* client["Todos.get"](1);
+})).pipe(Effect.provide(protocol));
+```
+
+Each POST sends one call. The JSON body carries the RPC name, request ID, and payload. The reply
+carries either the result or a typed failure that the client can handle with `Effect.catchTag`.
+Authentication headers and `Idempotency-Key` belong on the HTTP request. For Rust `()`, the wire
+value is `null`, so call a procedure with a unit input as `client["Todos.count"](null)`.
+
+The generated schemas validate the supported constraints of the encoded JSON. Generation reports
+unsupported keywords or recursive definitions with a diagnostic. Rust runs application
+transformations and validates its own domain types.

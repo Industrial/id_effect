@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Opt-in Effect TS v4 interoperability for single-call HTTP JSON queries and mutations
+  ([#276](https://github.com/Industrial/id_effect/issues/276)). The `effect-ts` generation target emits
+  runtime schemas and a typed `RpcGroup` from the existing RPC contract.
+
 ### Changed
 
 - **The UI recipe is Dioxus** (issue #237; owner decision 2026-11-28; ADR 0012 Amendment 1 for

@@ -62,6 +62,7 @@ use crate::wire::{
 };
 
 use super::dispatch::{self, Rejection};
+use super::effect_ts::{self, EffectTs};
 use super::{RPC_HEADER, RpcServer, VERSION_HEADER};
 
 /// The call id of the frames of a single-call NDJSON stream.
@@ -230,6 +231,23 @@ struct Edge<'a> {
   span: &'a tracing::Span,
 }
 
+struct UnaryExecution {
+  outcome: CallOutcome,
+  replayed: bool,
+}
+
+impl UnaryExecution {
+  fn respond(self, encode: impl FnOnce(CallOutcome) -> Response) -> Response {
+    let mut response = encode(self.outcome);
+    if self.replayed {
+      response
+        .headers_mut()
+        .insert(REPLAYED_HEADER, HeaderValue::from_static("true"));
+    }
+    response
+  }
+}
+
 impl Edge<'_> {
   fn path(&self) -> &str {
     self.server.path()
@@ -316,17 +334,29 @@ impl Edge<'_> {
     })
   }
 
-  /// `POST {path}`: one `WireCall` envelope.
+  /// `POST {path}`: dispatch the configured envelope protocol.
   async fn envelope(&self, parts: Parts, body: Body) -> Response {
     let path = self.path();
     let codec = match post_rules(&parts, path, false) {
       Ok(codec) => codec,
       Err(response) => return response,
     };
+    let effect_ts = self.server.effect_ts.as_deref();
+    if effect_ts.is_some() && codec != CodecId::Json {
+      return problem(
+        StatusCode::UNSUPPORTED_MEDIA_TYPE,
+        "the Effect TS RPC endpoint takes application/json",
+        path,
+      )
+      .into_response();
+    }
     let bytes = match self.body(body).await {
       Ok(bytes) => bytes,
       Err(response) => return response,
     };
+    if let Some(config) = effect_ts {
+      return self.effect_ts(config, &parts, &bytes).await;
+    }
     // A JSON array is a batch (design note §2.2, `crate::batch`).
     if codec == CodecId::Json && crate::batch::is_batch(&bytes) {
       record_request_metadata(
@@ -365,6 +395,41 @@ impl Edge<'_> {
       Err(response) => return response,
     };
     self.unary(entry, &parts, codec, id, tag, payload).await
+  }
+
+  async fn effect_ts(&self, config: &EffectTs, parts: &Parts, bytes: &[u8]) -> Response {
+    let request = match effect_ts::Request::decode(bytes) {
+      Ok(request) => request,
+      Err(detail) => return problem(StatusCode::BAD_REQUEST, detail, self.path()).into_response(),
+    };
+    record_request_metadata(
+      self.span,
+      Some(&self.ctx.correlation_id),
+      "POST",
+      self.path(),
+      &request.tag,
+    );
+    let Some(version) = config.version(&request.tag) else {
+      return self.rejection(Rejection::UnknownProcedure {
+        tag: request.tag,
+        version: None,
+      });
+    };
+    let entry = match dispatch::open(self.server.group(), parts, &request.tag, Some(version)).await
+    {
+      Ok(entry) => entry,
+      Err(rejection) => return self.rejection(rejection),
+    };
+    match self.execute_unary(entry, parts, request.payload.0).await {
+      Ok(execution) => execution.respond(|outcome| {
+        json_response(
+          StatusCode::OK,
+          CodecId::Json,
+          effect_ts::encode_reply(request.id, outcome.exit),
+        )
+      }),
+      Err(response) => response,
+    }
   }
 
   /// A codec failure as a Problem: `415` for a codec the procedure does not take, `413` over a
@@ -560,8 +625,7 @@ impl Edge<'_> {
     Ok(run.await)
   }
 
-  /// Run a query or mutation and answer its `WireResult`; a mutation with an
-  /// `Idempotency-Key` goes through the idempotency store.
+  /// Answer a query or mutation using the standard `WireResult` protocol.
   async fn unary(
     &self,
     entry: &RpcMethodEntry,
@@ -571,45 +635,48 @@ impl Edge<'_> {
     tag: String,
     payload: Value,
   ) -> Response {
-    if entry.kind() == ProcedureKind::Mutation
-      && let Some(raw) = parts.headers.get(IDEMPOTENCY_KEY_HEADER)
-    {
-      let store = self.server.idempotency_store();
-      return self
-        .idempotent(entry, parts, codec, id, tag, payload, raw.as_bytes(), store)
-        .await;
-    }
-    match self.run_unary(entry, parts, payload).await {
-      Ok(outcome) => {
-        let status = outcome.status;
+    match self.execute_unary(entry, parts, payload).await {
+      Ok(execution) => execution.respond(|outcome| {
         json_response(
-          status,
+          outcome.status,
           codec,
           self.encode(entry, codec, &outcome.into_result(id, tag)),
         )
-      }
+      }),
       Err(response) => response,
     }
   }
 
-  #[allow(clippy::too_many_arguments)]
+  /// Run an authorized unary call, retaining its original exit for either HTTP protocol.
+  async fn execute_unary(
+    &self,
+    entry: &RpcMethodEntry,
+    parts: &Parts,
+    payload: Value,
+  ) -> Result<UnaryExecution, Response> {
+    if entry.kind() == ProcedureKind::Mutation
+      && let Some(raw) = parts.headers.get(IDEMPOTENCY_KEY_HEADER)
+    {
+      return self.idempotent(entry, parts, payload, raw.as_bytes()).await;
+    }
+    let outcome = self.run_unary(entry, parts, payload).await?;
+    Ok(UnaryExecution {
+      outcome,
+      replayed: false,
+    })
+  }
+
   async fn idempotent(
     &self,
     entry: &RpcMethodEntry,
     parts: &Parts,
-    codec: CodecId,
-    id: Option<CallId>,
-    tag: String,
     payload: Value,
     raw_key: &[u8],
-    store: std::sync::Arc<dyn crate::idempotency::IdempotencyStore>,
-  ) -> Response {
+  ) -> Result<UnaryExecution, Response> {
     let path = self.path();
     let principal = self.server.principal_of(parts);
-    let key = match parse_key(raw_key, principal.is_none()) {
-      Ok(key) => key,
-      Err(err) => return coded(StatusCode::BAD_REQUEST, err.code(), err.to_string(), path),
-    };
+    let key = parse_key(raw_key, principal.is_none())
+      .map_err(|err| coded(StatusCode::BAD_REQUEST, err.code(), err.to_string(), path))?;
     let scope = match principal {
       Some(principal) => IdempotencyScope::Principal(principal),
       None => {
@@ -620,23 +687,24 @@ impl Edge<'_> {
           None => {
             let detail =
               "an anonymous Idempotency-Key needs the client address (serve with connect info)";
-            return coded(
+            return Err(coded(
               StatusCode::BAD_REQUEST,
               "IdempotencyKeyUnscoped",
               detail,
               path,
-            );
+            ));
           }
         }
       }
     };
-    let scoped_tag = format!("{tag}@{}", entry.version());
+    let scoped_tag = format!("{}@{}", entry.tag, entry.version());
     // `serde_json::Value` maps are ordered, so equal payloads digest equally.
     let digest = payload_digest(
       &scoped_tag,
       &serde_json::to_vec(&payload).unwrap_or_default(),
     );
     let key = IdempotencyKey::new(scope, scoped_tag, key);
+    let store = self.server.idempotency_store();
     match store.begin(&key, digest).await {
       Begin::Replay(stored) => {
         let exit: WireExit = serde_json::from_slice(&stored.body).unwrap_or(WireExit::Failure {
@@ -645,35 +713,30 @@ impl Edge<'_> {
           }),
         });
         let status = StatusCode::from_u16(stored.status).unwrap_or(StatusCode::OK);
-        let mut response = json_response(
-          status,
-          codec,
-          self.encode(entry, codec, &WireResult::new(id, tag, exit)),
-        );
-        response
-          .headers_mut()
-          .insert(REPLAYED_HEADER, HeaderValue::from_static("true"));
-        response
+        Ok(UnaryExecution {
+          outcome: CallOutcome { exit, status },
+          replayed: true,
+        })
       }
-      Begin::Mismatch => coded(
+      Begin::Mismatch => Err(coded(
         StatusCode::CONFLICT,
         "IdempotencyKeyReused",
         "this Idempotency-Key was used with another payload",
         path,
-      ),
-      Begin::InProgress => coded(
+      )),
+      Begin::InProgress => Err(coded(
         StatusCode::CONFLICT,
         "IdempotencyKeyInProgress",
         "a call with this Idempotency-Key is still running",
         path,
-      ),
+      )),
       Begin::Fresh => {
         let reservation = Reservation::new(store, key);
         let outcome = match self.run_unary(entry, parts, payload).await {
           Ok(outcome) => outcome,
           Err(response) => {
             reservation.finish(None).await;
-            return response;
+            return Err(response);
           }
         };
         let stored = outcome.is_replayable().then(|| StoredResult {
@@ -682,12 +745,10 @@ impl Edge<'_> {
           body: serde_json::to_vec(&outcome.exit).unwrap_or_default(),
         });
         reservation.finish(stored).await;
-        let status = outcome.status;
-        json_response(
-          status,
-          codec,
-          self.encode(entry, codec, &outcome.into_result(id, tag)),
-        )
+        Ok(UnaryExecution {
+          outcome,
+          replayed: false,
+        })
       }
     }
   }

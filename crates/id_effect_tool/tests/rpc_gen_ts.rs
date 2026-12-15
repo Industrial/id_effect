@@ -2,6 +2,7 @@
 //! golden output (`tests/golden/rpc/**`, `UPDATE_GOLDEN=1` rewrites it), type-checks with
 //! `deno check`, and its tests (`tests/ts/*.test.ts`) pass under `deno test` against a real
 //! server on loopback: every kind, batching per microtask, reconnect and resume.
+//! Also verifies a generated `id-effect rpc gen effect-ts` group with stock Effect RPC.
 //!
 //! Deno comes from devenv (`deno` on `PATH`; CI pins it with `denoland/setup-deno`). Without it
 //! the Deno tests print `SKIP`, unless `ID_EFFECT_REQUIRE_DENO=1`, which turns a missing Deno into
@@ -31,6 +32,9 @@ use rpc::transport::ws::RpcWsConfig;
 use rpc::wire::{Cursor, InputIssue};
 use rpc::{RpcGroup, RpcServer, WireSchema};
 use serde_json::json;
+
+#[path = "fixtures/rpc_effect_ts/native_effect_ts.rs"]
+mod native_effect_ts;
 
 // ---------------------------------------------------------------------------------------------
 // The test service

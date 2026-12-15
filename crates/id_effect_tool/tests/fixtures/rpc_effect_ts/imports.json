@@ -1,0 +1,7 @@
+{
+  "imports": {
+    "effect": "npm:effect@4.2.1",
+    "effect/http": "npm:effect@4.2.1/http",
+    "effect/rpc": "npm:effect@4.2.1/rpc"
+  }
+}

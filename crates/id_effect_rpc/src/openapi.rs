@@ -845,6 +845,11 @@ pub(crate) const RESERVED_UNARY: [&str; 5] = [
   "ResourceExhausted",
 ];
 
+/// JSON Schema for the reserved failures of a unary call, excluding HTTP Problem responses.
+pub fn unary_failure_schema() -> Value {
+  json!({ "anyOf": RESERVED_UNARY.map(reserved_schema) })
+}
+
 /// A procedure version: its service and itself.
 pub(crate) type Version<'a> = (&'a ServiceContract, &'a ProcedureContract);
 
