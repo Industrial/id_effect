@@ -67,7 +67,7 @@ pub enum GenTarget {
   /// A typed TypeScript client (client.ts, types.ts, runtime.ts): batching per microtask,
   /// WebTransport, then WebSocket, then SSE + POST, reconnect and resume, AbortSignal.
   Ts(GenTsArgs),
-  /// Effect v4 runtime schemas and a unary RpcGroup (rpc.generated.ts).
+  /// Effect v4 runtime schemas and a versioned unary RpcGroup (rpc.generated.ts).
   EffectTs(GenEffectTsArgs),
 }
 

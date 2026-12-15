@@ -4,7 +4,8 @@
 //!
 //! Three routes (see [`http`](self) for what each kind answers on each):
 //!
-//! - `POST /rpc` — one `WireCall` envelope (query or mutation);
+//! - `POST /rpc` — a `WireCall` envelope, a legacy JSON batch, or one Effect TS JSON
+//!   `Request` with a versioned tag such as `Greeter.greet@1` (queries and mutations);
 //! - `POST /rpc/{tag}` — the input as the body: queries, mutations, server streams (NDJSON
 //!   response), client streams (NDJSON request);
 //! - `GET /rpc/{tag}?input=<json>` — queries, with an ETag and `If-None-Match` → 304; with
@@ -58,12 +59,10 @@ use id_effect::DynEnv;
 use id_effect_axum::route::{Endpoint, Public, RouteInfo, Router};
 
 pub use crate::cancel::DEFAULT_MAX_DEADLINE;
-use crate::contract::Contract;
 use crate::idempotency::{IdempotencyStore, MemoryIdempotencyStore};
 use crate::protocol::RPC_DISPATCH_PATH;
 use crate::registry::RpcGroup;
-use effect_ts::EffectTs;
-pub use effect_ts::EffectTsConfigError;
+pub(crate) use effect_ts::is_effect_ts_request;
 use http::Route;
 
 /// Default cap on a request body (1 MiB), checked before the body is buffered.
@@ -92,7 +91,6 @@ type PrincipalFn = Arc<dyn Fn(&Parts) -> Option<String> + Send + Sync>;
 pub struct RpcServer {
   group: Arc<RpcGroup>,
   path: Arc<str>,
-  effect_ts: Option<Arc<EffectTs>>,
   max_body_bytes: usize,
   max_deadline: Duration,
   stream_window: usize,
@@ -126,7 +124,6 @@ impl RpcServer {
     Self {
       group: Arc::new(group),
       path: Arc::from(RPC_DISPATCH_PATH),
-      effect_ts: None,
       max_body_bytes: DEFAULT_MAX_BODY_BYTES,
       max_deadline: DEFAULT_MAX_DEADLINE,
       stream_window: DEFAULT_STREAM_WINDOW,
@@ -175,19 +172,6 @@ impl RpcServer {
   pub fn with_path(mut self, path: impl Into<String>) -> Self {
     self.path = Arc::from(path.into());
     self
-  }
-
-  /// Serve unbatched queries and mutations of `contract` on `POST {path}` using the
-  /// JSON wire protocol of Effect TS 4.2.1 (`RpcSerialization.layerJson`).
-  ///
-  /// Each exposed tag is pinned to one version registered in this server's group. The
-  /// tag-specific HTTP routes keep their normal wire protocol. Send `x-rpc: 1` as an
-  /// HTTP header; headers inside the Effect TS envelope are not HTTP request headers.
-  /// Configure a path ending in `/` (for example `with_path("/rpc/")`) when using
-  /// `RpcClient.layerProtocolHttp`, which appends that slash to its endpoint URL.
-  pub fn with_effect_ts(mut self, contract: &Contract) -> Result<Self, EffectTsConfigError> {
-    self.effect_ts = Some(Arc::new(EffectTs::new(&self.group, contract)?));
-    Ok(self)
   }
 
   /// Cap request bodies at `bytes` (over → 413 Problem).

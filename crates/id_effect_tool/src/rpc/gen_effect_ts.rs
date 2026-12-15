@@ -1,7 +1,8 @@
 //! Generate Effect v4 schemas and a unary RpcGroup from a Rust-authored [Contract].
 //! This consumes the portable wire schemas in the contract. A Rust-side transform or
 //! predicate omitted by JSON Schema remains on the server. String format is metadata.
-//! The unary transport does not negotiate versions or expose streaming procedures.
+//! The RPC tags use the contract's exact version, for example `Inventory.get@1`.
+//! A group can expose several versions of a unary procedure. Streaming procedures are omitted.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -144,7 +145,7 @@ pub fn generate(contract: &Contract) -> Result<TsFile, GenTsError> {
     let _ = writeln!(
       output,
       "  Rpc.make({}, {{ payload: {}, success: {}, error: {} }}),",
-      literal(&p.tag),
+      literal(&format!("{}@{}", p.tag, p.version)),
       p.input,
       p.output,
       p.error,
@@ -161,8 +162,15 @@ fn procedures<'a>(
   contract: &'a Contract,
   names: &mut BTreeSet<String>,
 ) -> Result<Vec<Procedure<'a>>, GenTsError> {
-  let mut by_tag = BTreeMap::new();
+  let mut by_version = BTreeMap::new();
   for service in &contract.services {
+    let version = service.version;
+    if version == 0 {
+      return Err(GenTsError::Invalid(format!(
+        "service {} has version 0",
+        service.name
+      )));
+    }
     for procedure in &service.procedures {
       if !procedure.kind.is_unary() {
         continue;
@@ -171,27 +179,26 @@ fn procedures<'a>(
       if !id_effect_rpc::registry::is_valid_tag(&tag) {
         return Err(GenTsError::Invalid(format!("{tag} is not a procedure tag")));
       }
-      if let Some((version, _, _)) = by_tag.insert(
-        tag.clone(),
-        (service.version, service.name.as_str(), procedure),
-      ) {
+      if by_version
+        .insert((tag.clone(), version), (service.name.as_str(), procedure))
+        .is_some()
+      {
         return Err(GenTsError::Invalid(format!(
-          "{tag}: expected one unary version per tag, found v{version} and v{}",
-          service.version
+          "duplicate unary procedure {tag}@{version}"
         )));
       }
     }
   }
-  if by_tag.is_empty() {
+  if by_version.is_empty() {
     return Err(GenTsError::Invalid(
       "the contract has no unary procedures".to_owned(),
     ));
   }
 
   Ok(
-    by_tag
+    by_version
       .into_iter()
-      .map(|(tag, (version, service, contract))| {
+      .map(|((tag, version), (service, contract))| {
         let base = format!("{}V{version}{}", pascal(service), pascal(&contract.name));
         Procedure {
           tag,
@@ -739,7 +746,7 @@ mod tests {
     assert!(contents.contains("Schema.optionalKey(Schema.Union([Schema.String.check(Schema.isMinCodePoints(2)), Schema.Null]))"));
     assert!(contents.contains("export const ItemsV1GetInput = Item;"));
     assert!(contents.contains("export const ItemsV1GetOutput = Item;"));
-    assert!(contents.contains("Rpc.make(\"Items.get\""));
+    assert!(contents.contains("Rpc.make(\"Items.get@1\""));
   }
 
   #[test]
@@ -788,22 +795,53 @@ mod tests {
   }
 
   #[test]
-  fn emits_only_unary_and_rejects_competing_versions() {
-    let get = procedure("get", ProcedureKind::Query, json!({}), json!({}));
+  fn emits_several_unary_versions_with_their_own_schemas() {
+    let first = procedure(
+      "get",
+      ProcedureKind::Query,
+      json!({ "type": "string" }),
+      json!({}),
+    );
+    let second = procedure(
+      "get",
+      ProcedureKind::Query,
+      json!({ "type": "integer" }),
+      json!({}),
+    );
     let watch = procedure("watch", ProcedureKind::ServerStream, json!({}), json!({}));
+    let contract = Contract::new()
+      .with_service(
+        ServiceContract::new("Items", 1)
+          .with_procedure(first)
+          .with_procedure(watch),
+      )
+      .with_service(ServiceContract::new("Items", 2).with_procedure(second));
+    let output = generate(&contract).unwrap().contents;
+    assert!(output.contains("Rpc.make(\"Items.get@1\", { payload: ItemsV1GetInput"));
+    assert!(output.contains("export const ItemsV1GetInput = Schema.String;"));
+    assert!(output.contains("Rpc.make(\"Items.get@2\", { payload: ItemsV2GetInput"));
+    assert!(output.contains("export const ItemsV2GetInput = Schema.Int;"));
+    assert!(!output.contains("Items.watch"));
+  }
+
+  #[test]
+  fn rejects_duplicate_procedures_and_zero_versions() {
+    let get = procedure("get", ProcedureKind::Query, json!({}), json!({}));
     let service = ServiceContract::new("Items", 1)
       .with_procedure(get.clone())
-      .with_procedure(watch);
+      .with_procedure(get.clone());
     let contract = Contract::new().with_service(service);
-    let output = generate(&contract).unwrap().contents;
-    assert!(output.contains("Items.get"));
-    assert!(!output.contains("Items.watch"));
-
-    let contract = contract.with_service(ServiceContract::new("Items", 2).with_procedure(get));
     let output = generate(&contract).unwrap_err().to_string();
     assert!(
-      output.contains("Items.get: expected one unary version per tag"),
+      output.contains("duplicate unary procedure Items.get@1"),
       "{output}"
     );
+
+    // The file loader checks this too; generate is also callable with a Rust-built Contract.
+    let mut invalid = ServiceContract::new("Items", 1).with_procedure(get);
+    invalid.version = 0;
+    let contract = Contract::new().with_service(invalid);
+    let output = generate(&contract).unwrap_err().to_string();
+    assert!(output.contains("service Items has version 0"), "{output}");
   }
 }

@@ -62,7 +62,7 @@ use crate::wire::{
 };
 
 use super::dispatch::{self, Rejection};
-use super::effect_ts::{self, EffectTs};
+use super::effect_ts;
 use super::{RPC_HEADER, RpcServer, VERSION_HEADER};
 
 /// The call id of the frames of a single-call NDJSON stream.
@@ -334,29 +334,17 @@ impl Edge<'_> {
     })
   }
 
-  /// `POST {path}`: dispatch the configured envelope protocol.
+  /// `POST {path}`: dispatch by the JSON envelope's top-level `_tag`.
   async fn envelope(&self, parts: Parts, body: Body) -> Response {
     let path = self.path();
     let codec = match post_rules(&parts, path, false) {
       Ok(codec) => codec,
       Err(response) => return response,
     };
-    let effect_ts = self.server.effect_ts.as_deref();
-    if effect_ts.is_some() && codec != CodecId::Json {
-      return problem(
-        StatusCode::UNSUPPORTED_MEDIA_TYPE,
-        "the Effect TS RPC endpoint takes application/json",
-        path,
-      )
-      .into_response();
-    }
     let bytes = match self.body(body).await {
       Ok(bytes) => bytes,
       Err(response) => return response,
     };
-    if let Some(config) = effect_ts {
-      return self.effect_ts(config, &parts, &bytes).await;
-    }
     // A JSON array is a batch (design note §2.2, `crate::batch`).
     if codec == CodecId::Json && crate::batch::is_batch(&bytes) {
       record_request_metadata(
@@ -367,6 +355,9 @@ impl Edge<'_> {
         "rpc.batch",
       );
       return crate::batch::serve(self.server, &self.ctx, &parts, &bytes).await;
+    }
+    if codec == CodecId::Json && effect_ts::is_effect_ts_request(&bytes) {
+      return self.effect_ts(&parts, &bytes).await;
     }
     let call = match decode_envelope(codec, &bytes) {
       Ok(call) => call,
@@ -397,9 +388,13 @@ impl Edge<'_> {
     self.unary(entry, &parts, codec, id, tag, payload).await
   }
 
-  async fn effect_ts(&self, config: &EffectTs, parts: &Parts, bytes: &[u8]) -> Response {
+  async fn effect_ts(&self, parts: &Parts, bytes: &[u8]) -> Response {
     let request = match effect_ts::Request::decode(bytes) {
       Ok(request) => request,
+      Err(detail) => return problem(StatusCode::BAD_REQUEST, detail, self.path()).into_response(),
+    };
+    let (tag, version) = match request.procedure() {
+      Ok(procedure) => procedure,
       Err(detail) => return problem(StatusCode::BAD_REQUEST, detail, self.path()).into_response(),
     };
     record_request_metadata(
@@ -407,16 +402,9 @@ impl Edge<'_> {
       Some(&self.ctx.correlation_id),
       "POST",
       self.path(),
-      &request.tag,
+      tag,
     );
-    let Some(version) = config.version(&request.tag) else {
-      return self.rejection(Rejection::UnknownProcedure {
-        tag: request.tag,
-        version: None,
-      });
-    };
-    let entry = match dispatch::open(self.server.group(), parts, &request.tag, Some(version)).await
-    {
+    let entry = match dispatch::open(self.server.group(), parts, tag, Some(version)).await {
       Ok(entry) => entry,
       Err(rejection) => return self.rejection(rejection),
     };

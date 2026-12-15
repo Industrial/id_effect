@@ -4,9 +4,9 @@
 
 ### Added
 
-- Opt-in Effect TS v4 interoperability for single-call HTTP JSON queries and mutations
-  ([#276](https://github.com/Industrial/id_effect/issues/276)). The `effect-ts` generation target emits
-  runtime schemas and a typed `RpcGroup` from the existing RPC contract.
+- The RPC `POST` endpoint also accepts single-call Effect TS v4 JSON requests for queries and
+  mutations ([#276](https://github.com/Industrial/id_effect/issues/276)). The `effect-ts` generation
+  target emits runtime schemas and a typed `RpcGroup` with versioned tags from the existing contract.
 
 ### Changed
 

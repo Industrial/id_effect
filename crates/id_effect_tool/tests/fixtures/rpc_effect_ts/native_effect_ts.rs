@@ -14,7 +14,6 @@ use id_effect_axum::route::GuardFuture;
 use id_effect_rpc as rpc;
 use rpc::contract::Contract;
 use rpc::registry::RouteGuard;
-use rpc::service::RpcService;
 
 use super::{deno, manifest, run_deno};
 
@@ -75,6 +74,13 @@ trait Catalog {
   fn restock(&self) -> Effect<(), Never, DynEnv>;
 }
 
+#[rpc::service(name = "Catalog", version = 2)]
+trait CatalogV2 {
+  #[query]
+  #[public]
+  fn product(&self, lookup: Lookup) -> Effect<String, Never, DynEnv>;
+}
+
 struct Store(Arc<AtomicUsize>);
 
 impl Catalog for Store {
@@ -96,6 +102,14 @@ impl Catalog for Store {
   }
 }
 
+struct StoreV2;
+
+impl CatalogV2 for StoreV2 {
+  fn product(&self, Lookup { id, .. }: Lookup) -> Effect<String, Never, DynEnv> {
+    succeed(format!("v2:{id}"))
+  }
+}
+
 #[test]
 fn generated_effect_group_calls_a_live_rust_service() {
   let Some(deno) = deno() else { return };
@@ -104,11 +118,16 @@ fn generated_effect_group_calls_a_live_rust_service() {
   let test_file = temp.path().join("unary.test.ts");
   std::fs::copy(fixture.join("unary.test.ts"), &test_file).unwrap();
 
-  let contract = CatalogService::document();
-  generate(&contract, temp.path());
+  let contract = Contract::new()
+    .with_service(CatalogService::contract())
+    .with_service(CatalogV2Service::contract());
+  let contract_file = temp.path().join("rpc.contract.json");
+  std::fs::write(&contract_file, contract.to_json_pretty()).unwrap();
+  generate("effect-ts", &contract_file, temp.path());
+  generate("ts", &contract_file, &temp.path().join("legacy"));
 
   let restocks = Arc::new(AtomicUsize::new(0));
-  let (runtime, addr) = serve(&contract, Store(restocks.clone()));
+  let (runtime, addr) = serve(Store(restocks.clone()));
   let origin = format!("http://{addr}");
   let allow_net = format!("--allow-net={addr}");
   run_deno(
@@ -132,9 +151,7 @@ fn generated_effect_group_calls_a_live_rust_service() {
   drop(runtime);
 }
 
-fn generate(contract: &Contract, out: &Path) {
-  let path = out.join("rpc.contract.json");
-  std::fs::write(&path, contract.to_json_pretty()).unwrap();
+fn generate(target: &str, contract_file: &Path, out: &Path) {
   let mut stdout = Vec::new();
   let mut stderr = Vec::new();
   let code = id_effect_tool::cli::run(
@@ -142,9 +159,9 @@ fn generate(contract: &Contract, out: &Path) {
       "id-effect",
       "rpc",
       "gen",
-      "effect-ts",
+      target,
       "--contract",
-      path.to_str().unwrap(),
+      contract_file.to_str().unwrap(),
       "--out",
       out.to_str().unwrap(),
     ],
@@ -159,18 +176,16 @@ fn generate(contract: &Contract, out: &Path) {
   );
 }
 
-fn serve(contract: &Contract, store: Store) -> (tokio::runtime::Runtime, SocketAddr) {
+fn serve(store: Store) -> (tokio::runtime::Runtime, SocketAddr) {
   let runtime = tokio::runtime::Builder::new_multi_thread()
     .worker_threads(2)
     .enable_all()
     .build()
     .unwrap();
   let addr = runtime.block_on(async {
-    // The pinned Effect HTTP client joins its base URL with an empty path, appending `/`.
-    let server = rpc::RpcServer::new(CatalogService::group(store))
-      .with_path("/native-rpc/")
-      .with_effect_ts(contract)
-      .unwrap();
+    let mut group = CatalogService::group(store);
+    CatalogV2Service::register(&mut group, StoreV2);
+    let server = rpc::RpcServer::new(group);
     let app = server.mount_default().with_state(DynEnv::new());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
