@@ -345,7 +345,7 @@ The requirements for each tier are in [`docs/QUALITY_BAR.md`](../QUALITY_BAR.md)
 #### Amendment 10 (2026-12-26, for the graph)
 
 Names the tier of `id_effect_graph` and of its reference app ([ADR 0022](0022-temporal-statement-graph.md)),
-as rule 5 requires. Proposed with ADR 0022; it stands when the owner accepts that ADR.
+as rule 5 requires. Accepted with ADR 0022 (owner, 2026-12-26).
 
 - **`id_effect_graph` is tier `integration`** (new meaning for an old name). A temporal statement
   graph: entities, statements with identities, transactions with valid and record time, spaces,

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-26). The owner directed that the graph store be part of id_effect and ship in a
+Accepted (owner, 2026-12-26; proposed the same day). The owner directed that the graph store be part of id_effect and ship in a
 minor release, so that it builds on what id_effect already has. The tier is named in
 [ADR 0010 Amendment 10](0010-crate-tiers.md#amendment-10-2026-12-26-for-the-graph). The model was
 compared against RDF 1.2, labeled property graphs (ISO GQL), Amazon's OneGraph, Datomic / XTDB,
@@ -143,8 +143,9 @@ repository and is not a consumer for promotion purposes.
 
 ## Consequences
 
-- One new published crate. The plan of plans lists no new crates for 0.14–0.17, so its T13 rows
-  change: 0.14.0 gains this crate's core, and 0.15.0 gains its live and remote half.
+- One new published crate, tracked as epic E13.7 of the plan of plans (T13): 0.14.0 gains its core
+  and 0.15.0 its live and remote half. Both land before 0.18.0, the consolidation release that
+  admits no new crates.
 - `id_effect_events` gains a second real consumer, which strengthens the case for its own bar.
 - Incremental recursive evaluation with retractions is the hardest part. Shipping re-evaluation
   first, behind the API it will keep, means callers never change when it lands.
