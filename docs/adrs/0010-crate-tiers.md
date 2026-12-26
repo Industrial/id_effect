@@ -342,6 +342,25 @@ with this amendment, this amendment wins.
 The requirements for each tier are in [`docs/QUALITY_BAR.md`](../QUALITY_BAR.md).
 `scripts/tier-conformance.sh` checks them.
 
+#### Amendment 10 (2026-12-26, for the graph)
+
+Names the tier of `id_effect_graph` and of its reference app ([ADR 0022](0022-temporal-statement-graph.md)),
+as rule 5 requires. Accepted with ADR 0022 (owner, 2026-12-26).
+
+- **`id_effect_graph` is tier `integration`** (new meaning for an old name). A temporal statement
+  graph: entities, statements with identities, transactions with valid and record time, spaces,
+  Datalog queries and live `watch` streams, stored on an `id_effect_events` `EventStore`. It moves
+  to the `platform` tier of ADR 0012, with no other change, when `examples/reference/atlas-lite`
+  depends on it (check P of `scripts/tier-conformance.sh`).
+- **`examples/reference/atlas-lite` is tier `example`** and `publish = false`: a CI-tested agent-fleet
+  graph with a scripted feed, depending on `id_effect_kit` only, like the Ledger, Relay and Pipeline.
+- It publishes after `id_effect_events` and `id_effect_rpc` and before `id_effect_kit`
+  (`scripts/validate-crate-packaging.sh --print-order`).
+- crates.io (checked 2026-12-26): `id_effect_graph` is ours. 0.4.0 was the unrelated DAG helper that
+  went to labs in Amendment 1 and was later removed; its next release is the new crate's first.
+  Its crates.io trusted-publisher setup is an owner step before the tag. It has no baseline in the
+  0.13 line, so it is excluded from the semver job until its first publish.
+
 ### Rules
 
 1. A crate enters `core`/`runtime`/`integration` only if it passes the conformance
