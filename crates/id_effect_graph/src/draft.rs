@@ -5,6 +5,8 @@
 //! A draft is a plain value: building it does nothing, and names are checked when it is
 //! committed (the first invalid name fails the transaction with [`InvalidTx::Name`]).
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{InvalidTx, NameError};
 use crate::id::{Hlc, Id, TxId, WriterId};
 use crate::model::{
@@ -13,7 +15,7 @@ use crate::model::{
 use crate::schema::SYS_KIND;
 
 /// A placeholder for an entity or statement a draft creates, resolved by its [`TxReceipt`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct Temp {
   n: u32,
   statement: bool,
@@ -32,7 +34,8 @@ impl Temp {
 }
 
 /// A subject or object reference in a draft: an existing [`Ref`] or a [`Temp`] of this draft.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Node {
   /// Something the graph already holds.
   Ref(Ref),
@@ -59,7 +62,8 @@ impl From<Temp> for Node {
 }
 
 /// The object of a drafted statement.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DraftObject {
   /// A reference.
   Node(Node),
@@ -149,7 +153,8 @@ macro_rules! text_names {
 
 text_names!(&str, String, &String);
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DraftAssert {
   temp: Temp,
   subject: Node,
@@ -158,7 +163,8 @@ struct DraftAssert {
   valid: Option<Interval>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct DraftRetract {
   statement: Id,
   at: Option<Timestamp>,
@@ -176,7 +182,8 @@ struct DraftRetract {
 /// tx.assert(edge, "command", "rm -rf target");
 /// assert_eq!(tx.len(), 4);
 /// ```
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TxDraft {
   space: String,
   source: Value,
@@ -335,6 +342,11 @@ impl TxDraft {
     let space = SpaceId::new(writer.clone(), &self.space)?;
     let tx_id = TxId::new(writer.clone(), hlc);
     let start = self.valid_from.unwrap_or_else(|| Timestamp::of_hlc(hlc));
+    // Each assertion takes one counter, each new entity two (itself and its kind statement):
+    // a draft that claims more (one decoded from the wire) is refused before ids are minted.
+    if self.next as usize > 2 * self.asserts.len() {
+      return Err(InvalidTx::UnknownTemp(self.next));
+    }
     let ids: Vec<Id> = (1..=self.next).map(|n| Id::new(tx_id.clone(), n)).collect();
     let resolve = |node: Node| -> Result<Ref, InvalidTx> {
       match node {
@@ -392,7 +404,8 @@ impl TxDraft {
 }
 
 /// What a committed transaction got: its id, its log position and the ids of its placeholders.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TxReceipt {
   /// The transaction.
   pub tx: TxId,
@@ -566,5 +579,34 @@ mod tests {
     assert!(pk.is_ok());
     let kk: Result<Kind, _> = (&Kind::new("K").unwrap()).into_name();
     assert!(kk.is_ok());
+  }
+
+  #[test]
+  fn drafts_cross_the_wire_and_forged_counters_are_refused() {
+    let mut d = TxDraft::new("fleet")
+      .source("remote")
+      .valid_from(Timestamp(5));
+    let a = d.entity("Agent");
+    let s = d.assert(a, "name", "x");
+    d.assert(s, "confidence", 0.5);
+    d.assert(a, "not a name!", "x");
+    let json = serde_json::to_string(&d).unwrap();
+    let back: TxDraft = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, d);
+    // The name error crosses too, and fails the mint as it would have locally.
+    assert!(matches!(
+      back.mint(&w(), Hlc::new(9, 0)),
+      Err(InvalidTx::Name(_))
+    ));
+    let mut forged: serde_json::Value = serde_json::to_value(TxDraft::new("fleet")).unwrap();
+    forged["next"] = serde_json::json!(u32::MAX);
+    let forged: TxDraft = serde_json::from_value(forged).unwrap();
+    assert_eq!(
+      forged.mint(&w(), Hlc::new(9, 0)),
+      Err(InvalidTx::UnknownTemp(u32::MAX))
+    );
+    let receipt = TxReceipt::new(TxId::new(w(), Hlc::new(1, 0)), 3, vec![]);
+    let back: TxReceipt = serde_json::from_str(&serde_json::to_string(&receipt).unwrap()).unwrap();
+    assert_eq!(back, receipt);
   }
 }

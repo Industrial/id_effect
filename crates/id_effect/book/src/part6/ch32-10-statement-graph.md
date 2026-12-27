@@ -91,5 +91,18 @@ it; opening replays the latest snapshot and the log after it. One process writes
 second one gets `GraphError::Conflict` and must reopen. `export_nquads` writes the graph as RDF 1.2
 N-Quads with reifiers.
 
+## Remote: the `Graph` service
+
+With feature `rpc`, `id_effect_graph::remote` serves the three calls as an `#[rpc::service]`
+(`Graph.transact`, `Graph.query`, `Graph.watch`). The caller's principal is its writer, so it
+can only write its own spaces; a `SpaceAccess` (default `OwnSpaces`) gives it the `Scope` it reads
+and decides who may declare schema. `GraphClient` calls it over any transport; `watch` items carry
+the log position as their cursor, so a client that reconnects with its last cursor gets the
+difference. `examples/030_remote.rs` runs a server, a writer and a resuming watcher on loopback.
+
+Watches are incremental for queries without negation or aggregates: a transaction that only adds
+statements is joined against the kept answer (through recursive rules too); anything else is
+evaluated again and diffed.
+
 The reference app, `examples/reference/atlas-lite`, models hosts, agents, sessions and permission
 requests and answers "what is waiting on me", now and as of an earlier time.

@@ -140,6 +140,22 @@ impl Plan {
 
   /// Evaluates the plan against `view`.
   pub(crate) fn run(&self, view: &View<'_>) -> Result<Rows, QueryError> {
+    self.evaluate(view).map(|(rows, _)| rows)
+  }
+
+  /// Whether a transaction that only adds statements can be applied to a previous answer
+  /// ([`Plan::apply`]): the program is monotone (no negation, no aggregates), so new statements
+  /// can only add rows.
+  pub(crate) fn is_monotone(&self) -> bool {
+    self
+      .strata
+      .iter()
+      .flat_map(|s| &s.rules)
+      .all(|r| !r.aggregates && !r.body.iter().any(|a| matches!(a, CAtom::Not(_))))
+  }
+
+  /// Evaluates the plan against `view`, keeping every relation for [`Plan::apply`].
+  pub(crate) fn evaluate(&self, view: &View<'_>) -> Result<(Rows, State), QueryError> {
     let mut full: Vec<HashSet<Tuple>> = vec![HashSet::new(); self.names.len()];
     for stratum in &self.strata {
       let empty: Vec<HashSet<Tuple>> = vec![HashSet::new(); self.names.len()];
@@ -173,16 +189,82 @@ impl Plan {
         delta = next;
       }
     }
-    let rows: BTreeSet<Row> = full
-      .swap_remove(self.query_rel)
-      .into_iter()
-      .map(Row)
-      .collect();
-    Ok(Rows {
+    let rows = self.rows(full[self.query_rel].iter().cloned());
+    Ok((rows, State { full }))
+  }
+
+  fn rows(&self, tuples: impl Iterator<Item = Tuple>) -> Rows {
+    let rows: BTreeSet<Row> = tuples.map(Row).collect();
+    Rows {
       columns: self.columns.clone(),
       rows: rows.into_iter().collect(),
-    })
+    }
   }
+
+  /// Applies statements that became visible (`delta`, each visible in `view`) to the answer
+  /// kept in `state`, and returns the rows they add.
+  ///
+  /// Only for a [monotone](Plan::is_monotone) plan, and only when nothing else changed between
+  /// the two views (no retraction, no interval boundary passed). Then every new fact derives
+  /// from at least one new statement or one new derived tuple, so seeding semi-naive evaluation
+  /// with the delta reaches the fixpoint evaluation from scratch reaches (incremental
+  /// maintenance of positive Datalog, recursion included). `view` is the new view.
+  pub(crate) fn apply(
+    &self,
+    state: &mut State,
+    view: &View<'_>,
+    delta: &[&StmtRec],
+  ) -> Result<Rows, QueryError> {
+    let n = self.names.len();
+    let rules: Vec<&CRule> = self.strata.iter().flat_map(|s| &s.rules).collect();
+    let none: Vec<HashSet<Tuple>> = vec![HashSet::new(); n];
+    let mut fresh: Vec<HashSet<Tuple>> = vec![HashSet::new(); n];
+    if !delta.is_empty() {
+      for rule in &rules {
+        for (i, atom) in rule.body.iter().enumerate() {
+          if !matches!(atom, CAtom::Edge { .. }) {
+            continue;
+          }
+          for t in eval_rule_with(rule, view, &state.full, &none, None, Some((i, delta)))? {
+            if !state.full[rule.rel].contains(&t) {
+              fresh[rule.rel].insert(t);
+            }
+          }
+        }
+      }
+    }
+    let mut added: HashSet<Tuple> = fresh[self.query_rel].clone();
+    merge(&mut state.full, &fresh);
+    let mut changed = fresh;
+    while changed.iter().any(|d| !d.is_empty()) {
+      let mut next: Vec<HashSet<Tuple>> = vec![HashSet::new(); n];
+      for rule in &rules {
+        for (i, atom) in rule.body.iter().enumerate() {
+          let CAtom::Rel { rel, .. } = atom else {
+            continue;
+          };
+          if changed[*rel].is_empty() {
+            continue;
+          }
+          for t in eval_rule_with(rule, view, &state.full, &changed, Some(i), None)? {
+            if !state.full[rule.rel].contains(&t) {
+              next[rule.rel].insert(t);
+            }
+          }
+        }
+      }
+      added.extend(next[self.query_rel].iter().cloned());
+      merge(&mut state.full, &next);
+      changed = next;
+    }
+    Ok(self.rows(added.into_iter()))
+  }
+}
+
+/// Every relation of one evaluation of a [`Plan`], kept by a live watch for [`Plan::apply`].
+#[derive(Clone, Debug)]
+pub(crate) struct State {
+  full: Vec<HashSet<Tuple>>,
 }
 
 fn merge(full: &mut [HashSet<Tuple>], delta: &[HashSet<Tuple>]) {
@@ -545,6 +627,8 @@ struct Ctx<'v, 'a> {
   full: &'v [HashSet<Tuple>],
   delta: &'v [HashSet<Tuple>],
   delta_at: Option<usize>,
+  /// Semi-naive over base facts: the edge atom at this position reads only these statements.
+  edges: Option<(usize, &'v [&'a StmtRec])>,
 }
 
 fn eval_rule(
@@ -554,11 +638,23 @@ fn eval_rule(
   delta: &[HashSet<Tuple>],
   delta_at: Option<usize>,
 ) -> Result<Vec<Tuple>, QueryError> {
+  eval_rule_with(rule, view, full, delta, delta_at, None)
+}
+
+fn eval_rule_with<'a>(
+  rule: &CRule,
+  view: &View<'a>,
+  full: &[HashSet<Tuple>],
+  delta: &[HashSet<Tuple>],
+  delta_at: Option<usize>,
+  edges: Option<(usize, &[&'a StmtRec])>,
+) -> Result<Vec<Tuple>, QueryError> {
   let ctx = Ctx {
     view,
     full,
     delta,
     delta_at,
+    edges,
   };
   let mut binding: Binding = vec![None; rule.slots];
   if !rule.aggregates {
@@ -760,7 +856,11 @@ fn solve(
       object,
       space,
     } => {
-      for rec in candidates(ctx.view, stmt.as_ref(), subject, predicate, object, b) {
+      let recs = match ctx.edges {
+        Some((at, delta)) if at == i => delta.to_vec(),
+        _ => candidates(ctx.view, stmt.as_ref(), subject, predicate, object, b),
+      };
+      for rec in recs {
         let mut newly = Vec::new();
         let s = &rec.stmt;
         let ok = stmt
@@ -804,6 +904,7 @@ fn solve(
         full: ctx.full,
         delta: ctx.delta,
         delta_at: None,
+        edges: None,
       };
       solve(probe, 0, &inner_ctx, b, &mut |_| found = true);
       if !found {

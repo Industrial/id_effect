@@ -26,10 +26,12 @@ use crate::draft::{TxDraft, TxReceipt};
 use crate::error::{GraphError, InvalidTx};
 use crate::eval::Plan;
 use crate::id::{Hlc, WriterId};
+use crate::live::Live;
 use crate::model::{Timestamp, Tx};
 use crate::nquads;
 use crate::query::{AsOf, Change, Cursor, Query, Rows};
 use crate::schema::Schema;
+use crate::scope::Scope;
 use crate::snapshot::{FileSnapshotStore, GraphSnapshot};
 use crate::store::{Point, Store};
 
@@ -487,28 +489,25 @@ impl Graph {
     }
   }
 
-  fn evaluate(
-    &self,
-    plan: &Plan,
-    as_of: AsOf,
-    now: u64,
-    position: Option<u64>,
-  ) -> Result<(Rows, u64), GraphError> {
-    let store = self.read();
-    let position = position.unwrap_or_else(|| store.head());
-    let point = Self::point(&store, as_of, now, position);
-    Ok((plan.run(&store.view(point))?, position))
-  }
-
   /// Runs `query` at its point in time.
   pub fn query(&self, query: Query) -> Effect<Rows, GraphError> {
+    self.query_scoped(None, query)
+  }
+
+  /// Runs `query` seeing only the spaces of `scope` (a remote reader's).
+  pub fn query_in(&self, scope: Scope, query: Query) -> Effect<Rows, GraphError> {
+    self.query_scoped(Some(Arc::new(scope)), query)
+  }
+
+  fn query_scoped(&self, scope: Option<Arc<Scope>>, query: Query) -> Effect<Rows, GraphError> {
     let g = self.clone();
     now_ms(&self.inner.config.clock).flat_map(move |now| {
       let rows = Plan::new(&query)
         .map_err(GraphError::from)
         .and_then(|plan| {
-          g.evaluate(&plan, query.point(), now, None)
-            .map(|(rows, _)| rows)
+          let store = g.read();
+          let point = Self::point(&store, query.point(), now, store.head());
+          Ok(plan.run(&store.view_in(point, scope.as_deref()))?)
         });
       from_result(rows)
     })
@@ -531,57 +530,87 @@ impl Graph {
   /// of the last change a caller saw) it is the difference between the answer at that position
   /// and now, so a reconnecting caller catches up without a full reload. The stream never ends;
   /// it fails only with a [`GraphError::Query`] (a query that cannot be planned) or
-  /// [`InvalidTx::CursorAhead`]. In this release each transaction re-evaluates the query and
-  /// emits the difference (ADR 0022 §6 step 1).
+  /// [`InvalidTx::CursorAhead`].
+  ///
+  /// The watch is incremental (ADR 0022 §6 step 2): for a query without negation or aggregates
+  /// (recursion included), a transaction that only adds statements is applied to the kept
+  /// answer, and only the statements it adds are joined. A retraction, a negation, an aggregate
+  /// or an interval boundary that valid time "now" passed re-evaluates the query and emits the
+  /// difference. The changes are the same either way.
   pub fn watch(&self, query: Query, after: Option<Cursor>) -> Stream<Change, GraphError> {
-    watch_stream(succeed(self.clone()), query, after)
+    watch_stream(succeed(self.clone()), None, query, after)
   }
 
-  /// The first change of a watch.
+  /// [`watch`](Self::watch) in any environment `R` (a server's call environment).
+  #[cfg_attr(not(feature = "rpc"), allow(dead_code))]
+  pub(crate) fn watch_env<R: Send + Sync + 'static>(
+    &self,
+    scope: Option<Scope>,
+    query: Query,
+    after: Option<Cursor>,
+  ) -> Stream<Change, GraphError, R> {
+    watch_stream(succeed(self.clone()), scope.map(Arc::new), query, after)
+  }
+
+  /// [`watch`](Self::watch) seeing only the spaces of `scope` (a remote reader's).
+  pub fn watch_in(
+    &self,
+    scope: Scope,
+    query: Query,
+    after: Option<Cursor>,
+  ) -> Stream<Change, GraphError> {
+    watch_stream(succeed(self.clone()), Some(Arc::new(scope)), query, after)
+  }
+
+  /// The first change of a watch, and the live answer it continues from.
   fn first_change(
     &self,
+    scope: Option<Arc<Scope>>,
     query: &Query,
     after: Option<Cursor>,
-  ) -> Effect<(Change, Plan, Rows, u64), GraphError> {
+  ) -> Effect<(Change, Live), GraphError> {
     let (g, query) = (self.clone(), query.clone());
     now_ms(&self.inner.config.clock).flat_map(move |now| {
       let first = Plan::new(&query)
         .map_err(GraphError::from)
         .and_then(|plan| {
-          let (rows, head) = g.evaluate(&plan, query.point(), now, None)?;
-          let before = match after {
-            None => Rows::default(),
-            Some(c) if c.0 > head => {
-              return Err(InvalidTx::CursorAhead { cursor: c.0, head }.into());
+          let store = g.read();
+          let head = store.head();
+          let as_of = query.point();
+          let at_head = Self::point(&store, as_of, now, head);
+          match after {
+            None => {
+              let live = Live::start(plan, scope, &store, at_head)?;
+              let change = Change {
+                cursor: Cursor(head),
+                added: live.rows().rows.clone(),
+                removed: Vec::new(),
+              };
+              Ok((change, live))
             }
-            Some(c) => g.evaluate(&plan, query.point(), now, Some(c.0))?.0,
-          };
-          let (added, removed) = before.diff(&rows);
-          Ok((
-            Change {
-              cursor: Cursor(head),
-              added,
-              removed,
-            },
-            plan,
-            rows,
-            head,
-          ))
+            Some(c) if c.0 > head => Err(InvalidTx::CursorAhead { cursor: c.0, head }.into()),
+            Some(c) => {
+              let mut live =
+                Live::start(plan, scope, &store, Self::point(&store, as_of, now, c.0))?;
+              let (added, removed, _) = live.advance(&store, at_head)?;
+              let change = Change {
+                cursor: Cursor(head),
+                added,
+                removed,
+              };
+              Ok((change, live))
+            }
+          }
         });
       from_result(first)
     })
   }
 
-  /// Waits until the head passes `cursor`, then the change since `rows` (looping over
-  /// transactions that do not change the answer).
-  fn next_change(
-    &self,
-    query: AsOf,
-    plan: Plan,
-    rows: Rows,
-    cursor: u64,
-  ) -> Effect<(Change, Plan, Rows, u64), GraphError> {
+  /// Waits until the head passes the live answer's position, then the change since it
+  /// (looping over transactions that do not change the answer).
+  fn next_change(&self, as_of: AsOf, live: Live) -> Effect<(Change, Live), GraphError> {
     let g = self.clone();
+    let cursor = live.point().position;
     let moved = self.inner.head.read_stm::<GraphError>().flat_map(move |h| {
       if h > cursor {
         Stm::succeed(h)
@@ -595,11 +624,18 @@ impl Graph {
         move |_| now_ms(&clock)
       })
       .flat_map(move |now| {
-        let next = g.evaluate(&plan, query, now, None);
-        from_result(next).flat_map(move |(next, head)| {
-          let (added, removed) = rows.diff(&next);
+        let mut live = live;
+        let step = {
+          let store = g.read();
+          let head = store.head();
+          live
+            .advance(&store, Self::point(&store, as_of, now, head))
+            .map(|(added, removed, _)| (head, added, removed))
+            .map_err(GraphError::from)
+        };
+        from_result(step).flat_map(move |(head, added, removed)| {
           if added.is_empty() && removed.is_empty() {
-            g.next_change(query, plan, next, head)
+            g.next_change(as_of, live)
           } else {
             succeed((
               Change {
@@ -607,9 +643,7 @@ impl Graph {
                 added,
                 removed,
               },
-              plan,
-              next,
-              head,
+              live,
             ))
           }
         })
@@ -618,32 +652,34 @@ impl Graph {
 }
 
 enum WatchState<R> {
-  Start(Effect<Graph, GraphError, R>, Query, Option<Cursor>),
-  Live(Graph, AsOf, Plan, Rows, u64),
+  Start(
+    Effect<Graph, GraphError, R>,
+    Option<Arc<Scope>>,
+    Query,
+    Option<Cursor>,
+  ),
+  Live(Graph, AsOf, Box<Live>),
 }
 
 /// A watch over the graph `graph` yields (a ready value, or read from `R`).
 fn watch_stream<R: Send + Sync + 'static>(
   graph: Effect<Graph, GraphError, R>,
+  scope: Option<Arc<Scope>>,
   query: Query,
   after: Option<Cursor>,
 ) -> Stream<Change, GraphError, R> {
   Stream::unfold_effect(
-    WatchState::Start(graph, query, after),
+    WatchState::Start(graph, scope, query, after),
     |state| match state {
-      WatchState::Start(graph, query, after) => graph.flat_map(move |g| {
+      WatchState::Start(graph, scope, query, after) => graph.flat_map(move |g| {
         let as_of = query.point();
-        g.first_change(&query, after)
-          .map(move |(change, plan, rows, head)| {
-            Some((change, WatchState::Live(g, as_of, plan, rows, head)))
-          })
+        g.first_change(scope, &query, after)
+          .map(move |(change, live)| Some((change, WatchState::Live(g, as_of, Box::new(live)))))
           .any_env::<R>()
       }),
-      WatchState::Live(g, as_of, plan, rows, head) => g
-        .next_change(as_of, plan, rows, head)
-        .map(move |(change, plan, rows, head)| {
-          Some((change, WatchState::Live(g, as_of, plan, rows, head)))
-        })
+      WatchState::Live(g, as_of, live) => g
+        .next_change(as_of, *live)
+        .map(move |(change, live)| Some((change, WatchState::Live(g, as_of, Box::new(live)))))
         .any_env::<R>(),
     },
   )
@@ -670,5 +706,5 @@ pub fn watch<R, I>(query: Query, after: Option<Cursor>) -> Stream<Change, GraphE
 where
   R: Selector<Graph, I> + HList + Send + Sync + 'static,
 {
-  watch_stream(need::<Graph>().map(|g| (*g).clone()), query, after)
+  watch_stream(need::<Graph>().map(|g| (*g).clone()), None, query, after)
 }

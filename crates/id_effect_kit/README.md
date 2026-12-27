@@ -40,7 +40,7 @@ id_effect = "0.13"
 | `http-client` | `id_effect_platform` (the `HttpClient` capability, the reqwest client, retries; with `otel` also `TracedHttpClient`) | `id_effect_kit::platform` |
 | `logger` | `id_effect_logger` (`EffectLogger`, backends, `RedactionPolicy`) | `id_effect_kit::logger` |
 | `events` | `id_effect_events` (event store, `SqlEventJournal`, projections, snapshots, subscriptions) | `id_effect_kit::events` |
-| `graph` | `events` + `id_effect_graph` (the temporal statement graph: transactions with valid and record time, single-writer spaces, schema as statements, Datalog `query`, live `watch`, N-Quads export) | `id_effect_kit::statement_graph` |
+| `graph` | `events` + `id_effect_graph` (the temporal statement graph: transactions with valid and record time, single-writer spaces, schema as statements, Datalog `query`, live `watch`, N-Quads export; with `rpc`: `statement_graph::remote`, the `Graph` RPC service, its server and client) | `id_effect_kit::statement_graph` |
 | `auth-accounts` | `auth` + `mail` + user accounts (`Accounts`, `AccountRoutes`, `PgAccountTokenStore`) and `AccountMails`, their sign-up, verification and reset mail | `id_effect_kit::{auth, mail}` |
 | `rpc` | `web` + `id_effect_rpc` (`#[rpc::service]`, `RpcServer` under `/rpc`, generated clients over HTTP; with `cluster`: channels and mesh RPC; with `events`: event-log subscriptions). Keep `id_effect_rpc` as a dependency too: the macro names it | `id_effect_kit::rpc` |
 | `rpc-ws` | `rpc` + every kind over one WebSocket (resume), subscriptions and server streams over SSE | `id_effect_kit::rpc::transport` |

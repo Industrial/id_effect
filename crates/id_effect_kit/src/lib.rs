@@ -41,7 +41,7 @@
 //! | `http-client` | `id_effect_platform` (the `HttpClient` capability, reqwest, retries; with `otel`: `TracedHttpClient`) | `platform` |
 //! | `logger` | `id_effect_logger` (`EffectLogger`, backends, `RedactionPolicy`) | `logger` |
 //! | `events` | `id_effect_events` (event store, `SqlEventJournal`, projections, snapshots) | `events` |
-//! | `graph` | `events` + `id_effect_graph` (the temporal statement graph: transactions, spaces, schema as statements, Datalog `query`, live `watch`, N-Quads) | `statement_graph` |
+//! | `graph` | `events` + `id_effect_graph` (the temporal statement graph: transactions, spaces, schema as statements, Datalog `query`, live `watch`, N-Quads; with `rpc`: `remote`, the `Graph` service, server and client) | `statement_graph` |
 //! | `auth-accounts` | `auth` + `mail` + user accounts (`Accounts`, `AccountRoutes`, `PgAccountTokenStore`; `AccountMails`) | `auth`, `mail` |
 //! | `rpc` | `web` + `id_effect_rpc` (`#[rpc::service]`, `RpcServer` under `/rpc`, generated clients over HTTP; with `cluster`: channels and mesh RPC; with `events`: event-log subscriptions) | `rpc` |
 //! | `rpc-ws` | `rpc` + every kind over one WebSocket, subscriptions and server streams over SSE | `rpc::transport` |

@@ -13,6 +13,7 @@ use crate::model::{Interval, Object, Pred, Ref, Statement, Timestamp, Tx, Value}
 use crate::schema::{
   Cardinality, Domain, Range, SYS_KIND, SYS_KIND_DECL, SYS_PREDICATE_DECL, Schema,
 };
+use crate::scope::Scope;
 
 /// A retraction as recorded: when it ends the statement, and when the store learnt it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,6 +58,9 @@ pub(crate) struct Store {
   by_object: HashMap<Object, Vec<Id>>,
   by_kind: HashMap<String, Vec<Id>>,
   by_valid: BTreeMap<Timestamp, Vec<Id>>,
+  /// Where valid intervals end: statements' `to` and retractions' `at` (live watches ask
+  /// whether a boundary passed between two evaluations).
+  ends: BTreeMap<Timestamp, Vec<Id>>,
   pending: HashMap<Id, Vec<RetractRec>>,
   schema_stmts: Vec<Id>,
   schema: Schema,
@@ -98,6 +102,20 @@ impl Store {
       .collect()
   }
 
+  /// The statements whose valid interval starts or ends in `(after, upto]`.
+  pub(crate) fn boundaries(&self, after: Timestamp, upto: Timestamp) -> Vec<&Id> {
+    if after >= upto {
+      return Vec::new();
+    }
+    let range = (
+      std::ops::Bound::Excluded(after),
+      std::ops::Bound::Included(upto),
+    );
+    let starts = self.by_valid.range(range).flat_map(|(_, ids)| ids);
+    let ends = self.ends.range(range).flat_map(|(_, ids)| ids);
+    starts.chain(ends).collect()
+  }
+
   /// Every transaction in position order (snapshots).
   pub(crate) fn all_txs(&self) -> Vec<Tx> {
     self.txs.iter().map(|tx| (**tx).clone()).collect()
@@ -132,6 +150,9 @@ impl Store {
         .entry(s.valid.from)
         .or_default()
         .push(id.clone());
+      if let Some(to) = s.valid.to {
+        self.ends.entry(to).or_default().push(id.clone());
+      }
       if s.predicate.as_str() == SYS_KIND
         && let Object::Value(Value::Str(kind)) = &s.object
       {
@@ -156,6 +177,7 @@ impl Store {
       );
     }
     for r in &tx.retracts {
+      self.ends.entry(r.at).or_default().push(r.statement.clone());
       let rec = RetractRec {
         at: r.at,
         pos,
@@ -313,7 +335,20 @@ impl Store {
 
   /// A view of the store at `point`.
   pub(crate) fn view(&self, point: Point) -> View<'_> {
-    View { store: self, point }
+    View {
+      store: self,
+      point,
+      scope: None,
+    }
+  }
+
+  /// The store as of `point`, limited to the spaces of `scope` (all spaces without one).
+  pub(crate) fn view_in<'a>(&'a self, point: Point, scope: Option<&'a Scope>) -> View<'a> {
+    View {
+      store: self,
+      point,
+      scope,
+    }
   }
 }
 
@@ -530,6 +565,7 @@ fn describe_object(o: &Object) -> String {
 pub(crate) struct View<'a> {
   store: &'a Store,
   point: Point,
+  scope: Option<&'a Scope>,
 }
 
 impl<'a> View<'a> {
@@ -561,9 +597,10 @@ impl<'a> View<'a> {
   }
 
   fn visible(&self, rec: &StmtRec) -> bool {
-    self
-      .interval(rec)
-      .is_some_and(|i| i.contains(self.point.valid))
+    self.scope.is_none_or(|s| s.contains(&rec.stmt.space))
+      && self
+        .interval(rec)
+        .is_some_and(|i| i.contains(self.point.valid))
   }
 
   fn pick(&self, ids: Option<&'a Vec<Id>>) -> impl Iterator<Item = &'a StmtRec> + 'a {
