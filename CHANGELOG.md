@@ -42,6 +42,7 @@
   (`git checkout 95c62a25 -- examples/recipes/leptos-ssr crates/id_effect/book/src/part6/ch29-11-leptos-recipe.md`,
   plus its `recipe-leptos` job from that commit's `.github/workflows/ci.yml`). Its `Cargo.lock`
   predates #235's `cookie` bump, so refresh it with `cargo check` (without `--locked`) first.
+
 ### Fixed
 
 - **`id_effect_ai` MCP decoder:** an object key `"$serde_json::private::RawValue"` is now an
