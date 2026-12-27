@@ -162,6 +162,9 @@ logger = ["dep:id_effect_logger"]
 # Event sourcing: `kit::events` (id_effect_events: event store, `SqlEventJournal`, projections,
 # snapshots, checkpointed subscriptions).
 events = ["dep:id_effect_events", "id_effect_rpc?/events"]
+# The temporal statement graph (ADR 0022): `kit::statement_graph` (id_effect_graph: transactions, spaces,
+# schema as statements, Datalog queries, live watches, N-Quads export), on top of `events`.
+graph = ["events", "dep:id_effect_graph"]
 # User accounts on top of `auth` and `mail`: id_effect_auth's `Accounts`, `AccountRoutes` and
 # `PgAccountTokenStore` (PostgreSQL), and id_effect_mail's `AccountMails` (the sign-up,
 # verification and reset mail).
@@ -248,6 +251,7 @@ full = [
   "http-client",
   "logger",
   "events",
+  "graph",
   "auth-accounts",
   "rpc",
   "rpc-ws",
@@ -281,6 +285,7 @@ id_effect_mail = { path = "../id_effect_mail", version = "0.13.0", optional = tr
 id_effect_console = { path = "../id_effect_console", version = "0.13.0", optional = true }
 id_effect_storage = { path = "../id_effect_storage", version = "0.13.0", optional = true }
 id_effect_events = { path = "../id_effect_events", version = "0.13.0", optional = true }
+id_effect_graph = { path = "../id_effect_graph", version = "0.13.0", optional = true }
 id_effect_platform = { path = "../id_effect_platform", version = "0.13.0", optional = true }
 id_effect_logger = { path = "../id_effect_logger", version = "0.13.0", optional = true }
 id_effect_workflow = { path = "../id_effect_workflow", version = "0.13.0", optional = true }

@@ -194,6 +194,7 @@
   - [Messaging (`id_effect_messaging`)](./part6/ch31-02-messaging.md)
   - [Mail (`id_effect_mail`)](./part6/ch31-03-mail.md)
 - [Workflow and cluster](./part6/ch32-00-workflow-cluster.md)
+- [The statement graph (`id_effect_graph`)](./part6/ch32-10-statement-graph.md)
 - [One call surface (`id_effect_rpc`)](./part6/ch33-00-one-call-surface.md)
   - [Procedures: the six kinds, typed errors, cancellation](./part6/ch33-01-procedures.md)
   - [Batching: many calls, one request](./part6/ch33-02-batching.md)

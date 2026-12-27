@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Added
+
+- **`id_effect_graph`, the temporal statement graph** (ADR 0022, ADR 0010 Amendment 10, epic
+  E13.7 core; tier `platform`). Every edge is a statement with an id (statements about
+  statements); immutable transactions with valid time and an HLC record time; single-writer
+  spaces that merge by set union; schema as statements in each writer's `schema` space, checked
+  on write (kind, domain, range, cardinality); Datalog with recursion, stratified negation,
+  aggregates and `as_of(valid, recorded)`, evaluated semi-naively; `watch` streams one
+  `Change` per transaction that changes an answer and resumes after a cursor (re-evaluate and
+  diff, ADR 0022 §6 step 1); RDF 1.2 N-Quads export. The log is an `id_effect_events` event
+  store (memory, `FileJournal`, `SqlEventJournal` on PostgreSQL / SQLite), replayed on open from
+  the latest snapshot. `Graph::memory_layer`, `file_layer`, `sql_layer`; `GraphError`. Kit
+  feature `graph` (`id_effect_kit::statement_graph`). Book chapter part 6 "The statement graph".
+  **Not the old crate:** `id_effect_graph` 0.4.0 on crates.io was an unrelated DAG helper; this
+  crate takes the name over at the workspace version.
+- **Atlas Lite** (`examples/reference/atlas-lite`, tier `example`): hosts, agents, sessions and
+  permission requests on the graph through the kit; answers "what is waiting on me", now and as
+  of an earlier time. CI job `graph` (in `ci-pass`).
+
 ### Changed
 
 - **The UI recipe is Dioxus** (issue #237; owner decision 2026-11-28; ADR 0012 Amendment 1 for
