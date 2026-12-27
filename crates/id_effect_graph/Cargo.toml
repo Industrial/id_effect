@@ -1,0 +1,56 @@
+[package]
+name = "id_effect_graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "A temporal statement graph for id_effect: statements with ids, bitemporal transactions, single-writer spaces, schema as statements, Datalog queries and live watches"
+repository.workspace = true
+readme = "README.md"
+keywords = ["effect", "graph", "datalog", "bitemporal", "rdf"]
+categories = ["database", "data-structures"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage)'] }
+
+[features]
+default = []
+# The PostgreSQL / SQLite drivers of `id_effect_sql` for the SQL journal (`Graph::sql_layer` works
+# over any `SqlClient`; these features only bring a driver).
+pg = ["id_effect_events/pg"]
+sqlite = ["id_effect_events/sqlite"]
+
+[dependencies]
+id_effect = { path = "../id_effect", version = "0.13.0" }
+# The transaction log, its journals and snapshots (ADR 0022 §4).
+id_effect_events = { path = "../id_effect_events", version = "0.13.0" }
+id_effect_sql = { path = "../id_effect_sql", version = "0.13.0" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+id_effect_graph = { path = ".", features = ["sqlite"] }
+proptest = "1"
+tempfile = "3"
+# tests/sql.rs: the SQL journal on in-memory SQLite (sqlx needs a Tokio runtime).
+id_effect_tokio = { path = "../id_effect_tokio" }
+tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread", "time"] }
+
+[[example]]
+name = "010_quickstart"
+path = "examples/010_quickstart.rs"
+
+[[example]]
+name = "020_file_journal"
+path = "examples/020_file_journal.rs"
+
+[package.metadata.docs.rs]
+all-features = true
+
+[package.metadata.id_effect]
+# ADR 0010 crate tier — checked by scripts/tier-conformance.sh. Amendment 10 (0.14): tier
+# `integration`, and `platform` once examples/reference/atlas-lite depends on it (check P). The
+# Atlas Lite reference app lands with the crate, so it starts on `platform`.
+tier = "platform"

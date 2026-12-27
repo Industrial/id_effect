@@ -41,6 +41,7 @@
 //! | `http-client` | `id_effect_platform` (the `HttpClient` capability, reqwest, retries; with `otel`: `TracedHttpClient`) | `platform` |
 //! | `logger` | `id_effect_logger` (`EffectLogger`, backends, `RedactionPolicy`) | `logger` |
 //! | `events` | `id_effect_events` (event store, `SqlEventJournal`, projections, snapshots) | `events` |
+//! | `graph` | `events` + `id_effect_graph` (the temporal statement graph: transactions, spaces, schema as statements, Datalog `query`, live `watch`, N-Quads) | `statement_graph` |
 //! | `auth-accounts` | `auth` + `mail` + user accounts (`Accounts`, `AccountRoutes`, `PgAccountTokenStore`; `AccountMails`) | `auth`, `mail` |
 //! | `rpc` | `web` + `id_effect_rpc` (`#[rpc::service]`, `RpcServer` under `/rpc`, generated clients over HTTP; with `cluster`: channels and mesh RPC; with `events`: event-log subscriptions) | `rpc` |
 //! | `rpc-ws` | `rpc` + every kind over one WebSocket, subscriptions and server streams over SSE | `rpc::transport` |
@@ -182,6 +183,11 @@ pub use id_effect_logger as logger;
 /// Event sourcing ([`id_effect_events`]); feature `events`.
 #[cfg(feature = "events")]
 pub use id_effect_events as events;
+
+/// The temporal statement graph ([`id_effect_graph`]): `transact`, `query`, `watch` over spaces of
+/// statements with valid and record time; feature `graph` (`kit::graph` is the layer graph).
+#[cfg(feature = "graph")]
+pub use id_effect_graph as statement_graph;
 
 /// Durable workflows ([`id_effect_workflow`]): journaled steps replayed on resume, activities
 /// as jobs, durable timers, signals; feature `workflow`.

@@ -322,6 +322,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-lite"
+version = "0.13.0"
+dependencies = [
+ "id_effect_kit",
+]
+
+[[package]]
 name = "atoi"
 version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2907,6 +2914,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "id_effect_graph"
+version = "0.13.0"
+dependencies = [
+ "id_effect",
+ "id_effect_events",
+ "id_effect_graph",
+ "id_effect_sql",
+ "id_effect_tokio",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "id_effect_i18n"
 version = "0.13.0"
 dependencies = [
@@ -2954,6 +2978,7 @@ dependencies = [
  "id_effect_config",
  "id_effect_console",
  "id_effect_events",
+ "id_effect_graph",
  "id_effect_i18n",
  "id_effect_jobs",
  "id_effect_logger",

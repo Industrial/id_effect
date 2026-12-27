@@ -80,6 +80,9 @@ declare -A LEVEL=(
     [id_effect_i18n]=5
     [id_effect_ai]=5
     [id_effect_admin]=5
+    # 0.14 (ADR 0010 Amendment 10): the statement graph journals on id_effect_events (level 3) and
+    # id_effect_sql; the kit re-exports it, so it publishes before id_effect_kit and id_effect_tool.
+    [id_effect_graph]=5
 )
 
 # Publish order (levels ascending; within a level, dependencies first).
@@ -94,6 +97,7 @@ declare -a ORDER=(
     id_effect_jobs id_effect_mail id_effect_console id_effect_workflow
     id_effect_rpc
     id_effect_i18n id_effect_ai id_effect_admin
+    id_effect_graph
     id_effect_kit id_effect_tool
 )
 

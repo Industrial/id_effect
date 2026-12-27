@@ -1,0 +1,30 @@
+[package]
+name = "atlas-lite"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+description = "id_effect reference app: a small agent-fleet graph (hosts, agents, sessions, permission requests) with a scripted feed, built through id_effect_kit"
+readme = "README.md"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "atlas-lite"
+path = "src/main.rs"
+
+[dependencies]
+# The graph comes through the kit (`graph`), like every battery of the other reference apps.
+id_effect_kit = { path = "../../../crates/id_effect_kit", version = "0.13.0", features = [
+  "graph",
+] }
+
+[package.metadata.id_effect]
+# ADR 0010 Amendment 10: tier `example`, publish = false.
+tier = "example"

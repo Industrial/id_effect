@@ -1,0 +1,107 @@
+# id_effect_graph
+
+A temporal statement graph for [`id_effect`](https://github.com/Industrial/id_effect) programs
+(tier `platform`, ADR 0010 Amendment 10; design in
+[ADR 0022](../../docs/adrs/0022-temporal-statement-graph.md)).
+
+> **Not the old crate.** `id_effect_graph` 0.4.0 on crates.io was an unrelated DAG and
+> topological-sort helper (retired to labs in ADR 0010 Amendment 1, later removed). This crate
+> takes the name over at the workspace version; it shares nothing with 0.4.0.
+
+- **Statements, not edges.** Every edge is a `Statement` with an id, so a statement can be the
+  subject of another (`edge_as`, `Ref::Statement`): who asserted it, why, how sure.
+- **Immutable transactions, two times.** A `Tx` is never changed. Each statement is valid over
+  an `Interval` (valid time) and was recorded at its transaction's hybrid logical clock (record
+  time). Retraction closes the valid interval; nothing is deleted. `AsOf { valid, recorded }`
+  reads any past.
+- **Spaces with one writer.** A `SpaceId` is `owner/name`; only `owner` writes it, so two graphs
+  merge by set union (`Graph::merge`, commutative and idempotent).
+- **Schema as statements.** Kinds and predicates are declared in the writer's `schema` space
+  (`TxDraft::declare_kind`, `PredDecl`) and checked on every write: kind, domain, range,
+  cardinality.
+- **Datalog.** `Query` with rules, recursion, stratified negation (`not`), aggregates (`count`,
+  `sum`, `min`, `max`) and comparisons, evaluated semi-naively at a point in time.
+- **Live.** `Graph::watch(query, cursor)` streams one `Change { cursor, added, removed }` per
+  transaction that changes the answer; a caller that reconnects with its last cursor gets the
+  difference, not a reload.
+- **Durable.** The log is an `id_effect_events` `EventStore` (memory, `FileJournal`,
+  `SqlEventJournal` on PostgreSQL or SQLite with features `pg` / `sqlite`), replayed on open from
+  the latest snapshot. `Graph::export_nquads` writes RDF 1.2 N-Quads with reifiers.
+
+```rust
+use id_effect::Exit;
+use id_effect_graph::{
+  AsOf, Graph, GraphConfig, PredDecl, Query, Rule, Timestamp, TxDraft, ValueType, WriterId, edge,
+  rel, v,
+};
+
+let program = Graph::memory(GraphConfig::new(WriterId::new("host-1").unwrap())).flat_map(|graph| {
+  let mut schema = TxDraft::schema();
+  schema.declare_kind("Task");
+  schema.declare_predicate(PredDecl::new("title").subject_kind("Task").value(ValueType::Str).one());
+  schema.declare_predicate(PredDecl::new("blocks").subject_kind("Task").object_kind("Task"));
+
+  // a blocks b blocks c, from 1000 ms on.
+  let mut facts = TxDraft::new("work").valid_from(Timestamp(1_000));
+  let (a, b, c) = (facts.entity("Task"), facts.entity("Task"), facts.entity("Task"));
+  facts.assert(a, "title", "design");
+  facts.assert(c, "title", "ship");
+  facts.assert(a, "blocks", b);
+  facts.assert(b, "blocks", c);
+
+  // What does "ship" wait on, transitively? A recursive rule.
+  let upstream = Rule::new("up", [v("x"), v("y")]).when(edge(v("x"), "blocks", v("y")));
+  let step = Rule::new("up", [v("x"), v("z")])
+    .when(edge(v("x"), "blocks", v("y")))
+    .when(rel("up", [v("y"), v("z")]));
+  let waits = Query::find([v("t")])
+    .rule(upstream)
+    .rule(step)
+    .when(edge(v("s"), "title", "ship"))
+    .when(rel("up", [v("before"), v("s")]))
+    .when(edge(v("before"), "title", v("t")));
+  let earlier = waits.clone().as_of(AsOf::valid_at(Timestamp(999)));
+
+  let (g1, g2, g3) = (graph.clone(), graph.clone(), graph.clone());
+  graph
+    .transact(schema)
+    .flat_map(move |_| g1.transact(facts))
+    .flat_map(move |_| g2.query(waits))
+    .flat_map(move |now| g3.query(earlier).map(move |then| (now, then)))
+});
+let Exit::Success((now, then)) = program.block_on() else { panic!() };
+assert_eq!(now.rows[0].0[0].to_string(), "\"design\"");
+assert!(then.is_empty());
+```
+
+## The three calls
+
+| Call | Type | |
+|---|---|---|
+| `graph.transact(draft)` | `Effect<TxReceipt, GraphError>` | checks the draft against the schema, appends it to the journal, indexes it |
+| `graph.query(q)` | `Effect<Rows, GraphError>` | evaluates `q` at `q`'s `AsOf` (now by default) |
+| `graph.watch(q, after)` | `Stream<Change, GraphError>` | the answer, then its changes; `after: Some(cursor)` resumes |
+
+The same three are free functions over a `Graph` in the environment (`transact`, `query`,
+`watch`), provided by `Graph::memory_layer`, `Graph::file_layer(dir, config)` or
+`Graph::sql_layer(client, config)`. Replication between graphs is `transactions(after, limit)`
+on one side and `merge(txs)` on the other.
+
+`GraphError` splits by what the caller does next: `Schema` and `Invalid` (fix the draft),
+`Query` (fix the query), `Conflict` (another process wrote the journal: reopen), `Journal`
+(storage failed: retry or stop), `Forbidden` (the writer may not write that space).
+
+## Examples
+
+```bash
+cargo run -p id_effect_graph --example 010_quickstart     # schema, facts, a query, a resumed watch
+cargo run -p id_effect_graph --example 020_file_journal   # durable directory, snapshots, as_of, N-Quads
+cargo run -p atlas-lite                                   # the reference app: "what is waiting on me"
+```
+
+## Limits of this release
+
+- `watch` re-evaluates the query on every transaction and emits the difference (ADR 0022 §6
+  step 1); the incremental engine lands behind the same API.
+- One process writes a journal; a second one gets `GraphError::Conflict` and must reopen.
+- The indexes are in memory; the store is as large as its log.
