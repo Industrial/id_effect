@@ -38,6 +38,18 @@ use crate::model::{Kind, Object, Pred, Ref, SpaceId, Timestamp, Value};
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Var(Arc<str>);
 
+impl Serialize for Var {
+  fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&self.0)
+  }
+}
+
+impl<'de> Deserialize<'de> for Var {
+  fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+    String::deserialize(d).map(|s| Self(s.into()))
+  }
+}
+
 impl Var {
   /// The variable's name.
   pub fn name(&self) -> &str {
@@ -118,7 +130,8 @@ impl fmt::Display for Datum {
 }
 
 /// A term of an atom: a variable or a constant.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Term {
   /// A variable.
   Var(Var),
@@ -183,7 +196,8 @@ macro_rules! value_terms {
 value_terms!(&str, String, i64, i32, bool, f64, Timestamp);
 
 /// A predicate position: a predicate name or a variable.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct PredTerm(pub(crate) Term);
 
 impl From<&str> for PredTerm {
@@ -214,7 +228,8 @@ impl From<Var> for PredTerm {
 }
 
 /// A kind position: a kind name or a variable.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct KindTerm(pub(crate) Term);
 
 impl From<&str> for KindTerm {
@@ -239,7 +254,8 @@ impl From<Var> for KindTerm {
 }
 
 /// A comparison operator.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CmpOp {
   /// Equal (binds one side when the other is bound).
   Eq,
@@ -256,7 +272,8 @@ pub enum CmpOp {
 }
 
 /// One condition of a rule body.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Atom {
   /// A statement `subject predicate object`, optionally binding the statement and its space.
@@ -411,7 +428,8 @@ cmp_fns!(
 );
 
 /// An aggregate function.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum AggOp {
   /// The number of distinct values.
   Count,
@@ -424,7 +442,8 @@ pub enum AggOp {
 }
 
 /// A head position: a variable (a group key when the head aggregates) or an aggregate.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum HeadTerm {
   /// A variable.
   Var(Var),
@@ -476,7 +495,8 @@ pub fn max(var: Var) -> HeadTerm {
 }
 
 /// A rule: `name(head) :- body`. Several rules with one name define one relation (union).
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Rule {
   pub(crate) name: String,
   pub(crate) head: Vec<HeadTerm>,
@@ -547,7 +567,8 @@ impl AsOf {
 }
 
 /// A query: rules, a body and what to find, at a point in time.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Query {
   pub(crate) find: Vec<HeadTerm>,
   pub(crate) body: Vec<Atom>,

@@ -2917,9 +2917,13 @@ dependencies = [
 name = "id_effect_graph"
 version = "0.13.0"
 dependencies = [
+ "axum",
  "id_effect",
+ "id_effect_authz",
+ "id_effect_axum",
  "id_effect_events",
  "id_effect_graph",
+ "id_effect_rpc",
  "id_effect_sql",
  "id_effect_tokio",
  "proptest",
@@ -2928,6 +2932,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]

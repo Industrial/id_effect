@@ -6,8 +6,8 @@ use id_effect::{Cause, Effect, Exit, sleep, zip_par};
 use id_effect_events::{MemoryEventStore, MemorySnapshotStore, SnapshotStore};
 use id_effect_graph::{
   AsOf, Cursor, Datum, Graph, GraphConfig, GraphError, GraphSnapshot, Interval, PredDecl, Query,
-  Rows, SchemaViolation, Timestamp, Tx, TxDraft, Value, ValueType, WriterId, count, edge, edge_as,
-  kind, max, min, sum, v,
+  Rows, SchemaViolation, Scope, SpaceId, Timestamp, Tx, TxDraft, Value, ValueType, WriterId, count,
+  edge, edge_as, kind, max, min, sum, v,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -289,4 +289,88 @@ fn a_draft_with_nothing_in_it_still_records_a_transaction() {
   let tx = &run(g.transactions(Cursor(1), 1)).unwrap()[0].1;
   assert_eq!(tx.source, Value::from("heartbeat"));
   assert!(tx.asserts.is_empty());
+}
+
+#[test]
+fn scoped_reads_see_only_their_spaces() {
+  let g = graph();
+  let other = WriterId::new("other").unwrap();
+  let mut d = TxDraft::new("fleet");
+  let h = d.entity("Host");
+  d.assert(h, "name", "mine");
+  let mine = run(g.transact(d)).unwrap().resolve(h).unwrap();
+  let mut d = TxDraft::new("fleet");
+  let h = d.entity("Host");
+  d.assert(h, "name", "theirs");
+  // Their statement about my host: invisible to a scope without their spaces, under `not` too.
+  d.assert(mine.clone(), "cpus", 8_i64);
+  run(g.transact_as(other.clone(), d)).unwrap();
+  let names = Query::find([v("n")]).when(edge(v("_h"), "name", v("n")));
+  let own = Scope::new().owner(WriterId::new("h1").unwrap());
+  assert_eq!(
+    texts(&run(g.query_in(own.clone(), names.clone())).unwrap()),
+    ["\"mine\""]
+  );
+  let both = own.clone().space(SpaceId::new(other, "fleet").unwrap());
+  assert_eq!(run(g.query_in(both, names.clone())).unwrap().len(), 2);
+  let without_cpus = Query::find([v("n")])
+    .when(edge(v("h"), "name", v("n")))
+    .when(id_effect_graph::not(edge(v("h"), "cpus", v("_c"))));
+  assert_eq!(
+    texts(&run(g.query_in(own.clone(), without_cpus.clone())).unwrap()),
+    ["\"mine\""]
+  );
+  assert_eq!(texts(&run(g.query(without_cpus)).unwrap()), ["\"theirs\""]);
+  // A scoped watch starts from the scoped answer.
+  let first = run(g.watch_in(own, names, None).take(1).run_collect()).unwrap();
+  assert_eq!(first[0].added.len(), 1);
+}
+
+#[test]
+fn a_live_watch_follows_recursion_as_links_arrive() {
+  let g = run(Graph::memory(config())).unwrap();
+  let mut s = TxDraft::schema();
+  s.declare_kind("Task");
+  s.declare_predicate(
+    PredDecl::new("blocks")
+      .subject_kind("Task")
+      .object_kind("Task"),
+  );
+  run(g.transact(s)).unwrap();
+  let mut d = TxDraft::new("work");
+  let tasks: Vec<_> = (0..4).map(|_| d.entity("Task")).collect();
+  let r = run(g.transact(d)).unwrap();
+  let refs: Vec<_> = tasks.iter().map(|t| r.resolve(*t).unwrap()).collect();
+  let reach = Query::find([v("a"), v("b")])
+    .rule(id_effect_graph::Rule::new("r", [v("x"), v("y")]).when(edge(v("x"), "blocks", v("y"))))
+    .rule(
+      id_effect_graph::Rule::new("r", [v("x"), v("z")])
+        .when(edge(v("x"), "blocks", v("y")))
+        .when(id_effect_graph::rel("r", [v("y"), v("z")])),
+    )
+    .when(id_effect_graph::rel("r", [v("a"), v("b")]));
+  let g1 = g.clone();
+  let links = refs.clone();
+  let writer = sleep::<GraphError, _>(Duration::from_millis(5)).flat_map(move |()| {
+    let link = |a: usize, b: usize| {
+      let mut d = TxDraft::new("work");
+      d.assert(links[a].clone(), "blocks", links[b].clone());
+      d
+    };
+    let (g2, g3) = (g1.clone(), g1.clone());
+    let (l12, l23) = (link(1, 2), link(2, 3));
+    // Spaced out, so the watch sees each one (transactions that land together coalesce into
+    // one change).
+    let pause = || sleep::<GraphError, _>(Duration::from_millis(5));
+    g1.transact(link(0, 1))
+      .flat_map(move |_| pause())
+      .flat_map(move |()| g2.transact(l12))
+      .flat_map(move |_| pause())
+      .flat_map(move |()| g3.transact(l23))
+  });
+  let (changes, _) = run(zip_par(g.watch(reach, None).take(4).run_collect(), writer)).unwrap();
+  // Empty, then 0→1; then 1→2 and 0→2; then 2→3, 1→3 and 0→3.
+  let sizes: Vec<usize> = changes.iter().map(|c| c.added.len()).collect();
+  assert_eq!(sizes, [0, 1, 2, 3]);
+  assert!(changes.iter().all(|c| c.removed.is_empty()));
 }
