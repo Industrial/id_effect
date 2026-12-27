@@ -20,6 +20,16 @@
 - **Atlas Lite** (`examples/reference/atlas-lite`, tier `example`): hosts, agents, sessions and
   permission requests on the graph through the kit; answers "what is waiting on me", now and as
   of an earlier time. CI job `graph` (in `ci-pass`).
+- **`id_effect_graph` live and remote** (ADR 0022 §6 step 2, E13.7): `watch` is incremental for
+  monotone queries (no negation, no aggregates; recursion included): a transaction that only adds
+  statements is applied to the kept answer by semi-naive maintenance, anything else is evaluated
+  again and diffed (property-tested equal to evaluation from scratch). Feature `rpc`:
+  `remote::GraphApi` (`#[rpc::service]`, contract `Graph` v1: `transact`, `query`, `watch` with
+  resume by log cursor), `GraphServer` with caller-scoped spaces (`SpaceAccess`, default
+  `OwnSpaces`: the principal's id is its writer, reads are its own spaces plus shared ones, schema
+  declarations only by named declarers; the seam for ADR 0019 channel capabilities), `GraphClient`
+  over any transport, `Scope` with `Graph::query_in` / `watch_in`. Kit: `rpc` + `graph` turn it on.
+  Example `030_remote` (WebSocket on loopback, resume after disconnect).
 
 ### Changed
 

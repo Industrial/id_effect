@@ -22,7 +22,9 @@
 //! [`query`], [`watch`]), provided by a layer: [`Graph::memory_layer`], [`Graph::file_layer`],
 //! [`Graph::sql_layer`]. The log is an `id_effect_events` event store, replayed on open from
 //! the latest snapshot; the indexes are a projection of it. [`Graph::export_nquads`] writes RDF
-//! 1.2 N-Quads.
+//! 1.2 N-Quads. With feature `rpc`, `remote` serves the three calls to other processes
+//! (`GraphServer`, `GraphClient`), each caller writing only its own spaces and reading its
+//! [`Scope`].
 //!
 //! ## Example
 //!
@@ -79,10 +81,14 @@ mod error;
 mod eval;
 mod graph;
 mod id;
+mod live;
 mod model;
 pub mod nquads;
 mod query;
+#[cfg(feature = "rpc")]
+pub mod remote;
 pub mod schema;
+mod scope;
 mod snapshot;
 mod store;
 
@@ -102,6 +108,7 @@ pub use query::{
   valid_from,
 };
 pub use schema::{Cardinality, Domain, PredDecl, Range, Schema};
+pub use scope::Scope;
 pub use snapshot::{FileSnapshotStore, GraphSnapshot};
 
 /// Compiles and runs the README's example as a doctest.

@@ -1,6 +1,7 @@
 //! The one error type of the graph ([`GraphError`]), split by what the caller does next.
 
 use id_effect_events::EventStoreError;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A name (writer id, space, predicate, kind) outside its alphabet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, thiserror::Error)]
@@ -10,6 +11,34 @@ pub struct NameError {
   pub what: &'static str,
   /// The text refused.
   pub name: String,
+}
+
+/// What a [`NameError`] names, as `&'static str` (the wire carries it as text).
+const NAMED: [&str; 6] = [
+  "predicate",
+  "kind",
+  "space name",
+  "space id",
+  "writer id",
+  "name",
+];
+
+impl Serialize for NameError {
+  fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    (self.what, &self.name).serialize(s)
+  }
+}
+
+impl<'de> Deserialize<'de> for NameError {
+  fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+    let (what, name): (String, String) = Deserialize::deserialize(d)?;
+    let what = NAMED
+      .iter()
+      .find(|w| **w == what)
+      .copied()
+      .unwrap_or("name");
+    Ok(Self { what, name })
+  }
 }
 
 /// A statement the schema refuses (ADR 0022 §2). Fix the statement or declare the schema.

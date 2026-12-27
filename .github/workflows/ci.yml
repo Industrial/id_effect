@@ -532,6 +532,7 @@ jobs:
         run: |
           cargo run --locked -q -p id_effect_graph --example 010_quickstart
           cargo run --locked -q -p id_effect_graph --example 020_file_journal "$RUNNER_TEMP/graph-020"
+          cargo run --locked -q -p id_effect_graph --example 030_remote --features rpc
           cargo run --locked -q -p atlas-lite
   # ──────────────────────────────────────────────────────────────────────────
   # Relay reference app (0.12 §6 KPI, never cut): three nodes on real QUIC and TLS on

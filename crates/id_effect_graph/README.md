@@ -91,17 +91,94 @@ on one side and `merge(txs)` on the other.
 `Query` (fix the query), `Conflict` (another process wrote the journal: reopen), `Journal`
 (storage failed: retry or stop), `Forbidden` (the writer may not write that space).
 
+`watch` is incremental: for a query without negation or aggregates (recursive rules included),
+a transaction that only adds statements is joined against the kept answer, and only its new
+statements are evaluated (semi-naive maintenance). A retraction, a negation, an aggregate, or an
+interval boundary that "now" passed falls back to evaluating again and diffing. The changes are
+the same either way, so callers never see which path ran.
+
+## Remote consumers (feature `rpc`)
+
+A desktop UI or the vpilot daemon talks to a graph in another process through the `Graph` RPC
+service (`remote::GraphApi`, an `#[rpc::service]`): `transact` (mutation), `query` (query) and
+`watch` (subscription; each item's cursor is its log position, so a reconnecting client resumes).
+
+- **The caller's own space.** Every procedure needs an authenticated principal (the host's
+  authentication layer, e.g. the kit's `auth`). `OwnSpaces` (the default `SpaceAccess`) makes the
+  principal's id its writer id, so `transact` writes `<caller>/<draft.space()>` and nothing else;
+  schema drafts are refused unless the writer is a `declarer`.
+- **Scoped reads.** `query` and `watch` see the caller's own spaces, the spaces `share`d with
+  everyone, and every schema space; statements outside the `Scope` match nothing, under `not`
+  too. `SpaceAccess` is the seam where ADR 0019 channel capabilities will name the scope.
+- **The client.** `GraphClient<T>` over any `id_effect_rpc` transport: `WsClient` (feature `ws`)
+  for every kind over one WebSocket, `LocalTransport` in process.
+
+The server, on an axum host (put the host's authentication layer around the router):
+
+```rust,no_run
+use id_effect::DynEnv;
+use id_effect_graph::remote::{GraphApiService, GraphServer, OwnSpaces};
+use id_effect_graph::{Graph, SpaceId};
+use id_effect_rpc::RpcServer;
+use id_effect_rpc::transport::ws::RpcWsConfig;
+
+fn app(graph: Graph, fleet_space: SpaceId) -> axum::Router {
+  let server = GraphServer::new(graph, OwnSpaces::new().share(fleet_space));
+  RpcServer::new(GraphApiService::group(server))
+    .with_websocket(RpcWsConfig::default()) // GET /rpc/ws
+    .router()
+    .with_state(DynEnv::new())
+    .into_axum()
+}
+```
+
+A client transacts into its own space, queries, and follows the answer with resume:
+
+```rust,no_run
+use id_effect_graph::remote::GraphClient;
+use id_effect_graph::{Cursor, Query, TxDraft, edge, v};
+use id_effect_rpc::client::ws::{WsClient, WsClientConfig};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+
+async fn follow(last_seen: Option<Cursor>) -> Result<(), Box<dyn std::error::Error>> {
+  let mut request = "wss://atlas.example/rpc/ws".into_client_request()?;
+  request.headers_mut().insert("authorization", "Bearer <token>".parse()?);
+  let graph = GraphClient::new(WsClient::connect_with(request, &WsClientConfig::default()).await?);
+
+  let mut report = TxDraft::new("fleet").source("vpilot");
+  let agent = report.entity("Agent");
+  report.assert(agent, "name", "claude-1");
+  let agents = Query::find([v("name")]).when(edge(v("_a"), "name", v("name")));
+
+  let (g1, g2) = (graph.clone(), graph.clone());
+  let program = graph
+    .transact(report)                               // into <caller>/fleet
+    .flat_map(move |_| g1.query(agents.clone()).map(move |rows| (rows, agents)))
+    .flat_map(move |(_rows, agents)| g2.watch(agents, last_seen))  // resumes after `last_seen`
+    .flat_map(|changes| changes.take(1).run_collect());
+  let _ = program; // run it on the client's runtime, e.g. `TokioRuntime::current()?.run(program)`
+  Ok(())
+}
+```
+
+The whole round trip runs on loopback in `examples/030_remote.rs`: a server, a vpilot daemon
+that transacts, and a desktop UI that queries, watches, disconnects and resumes from its last
+cursor.
+
 ## Examples
 
 ```bash
 cargo run -p id_effect_graph --example 010_quickstart     # schema, facts, a query, a resumed watch
 cargo run -p id_effect_graph --example 020_file_journal   # durable directory, snapshots, as_of, N-Quads
+cargo run -p id_effect_graph --example 030_remote --features rpc  # the Graph service over WebSocket
 cargo run -p atlas-lite                                   # the reference app: "what is waiting on me"
 ```
 
 ## Limits of this release
 
-- `watch` re-evaluates the query on every transaction and emits the difference (ADR 0022 §6
-  step 1); the incremental engine lands behind the same API.
+- Incremental `watch` covers monotone queries on transactions that only add statements; others
+  are evaluated again (retractions in recursive queries are the DBSP step still to come).
+- Spaces are scoped by principal through `SpaceAccess`; channel capabilities (ADR 0019) replace
+  the principal when they land.
 - One process writes a journal; a second one gets `GraphError::Conflict` and must reopen.
 - The indexes are in memory; the store is as large as its log.
