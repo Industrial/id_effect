@@ -98,6 +98,9 @@ tokio = { version = "1.50.0", features = [
   "sync",
   "time",
 ] }
+# serde_json's `raw_value`, as id_effect_rpc turns it on in a full build: the MCP decoder must take
+# its token key literally (mcp::message tests).
+serde_json = { version = "1", features = ["raw_value"] }
 wiremock = "0.6"
 clap = { version = "4", features = ["derive"] }
 # The MCP interop peer in tests, both directions (D7: dev-dependency only, exact pin; ADR 0015 §7).
