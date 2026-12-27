@@ -43,14 +43,21 @@ proptest = "1"
 tempfile = "3"
 # tests/sql.rs: the SQL journal on in-memory SQLite (sqlx needs a Tokio runtime).
 id_effect_tokio = { path = "../id_effect_tokio" }
-tokio = { version = "1.50.0", features = ["macros", "rt-multi-thread", "time", "net"] }
+tokio = { version = "1.50.0", features = [
+  "macros",
+  "rt-multi-thread",
+  "time",
+  "net",
+] }
 # tests/remote.rs and examples/030_remote.rs: the Graph service over WebSocket on loopback,
 # callers authenticated by a bearer token (path-only: test and example code).
 id_effect_rpc = { path = "../id_effect_rpc", features = ["ws"] }
 id_effect_axum = { path = "../id_effect_axum" }
 id_effect_authz = { path = "../id_effect_authz", features = ["axum"] }
 axum = "0.8.9"
-tokio-tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "=0.29.0", default-features = false, features = [
+  "handshake",
+] }
 
 [[example]]
 name = "010_quickstart"
