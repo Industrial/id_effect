@@ -53,6 +53,14 @@
   plus its `recipe-leptos` job from that commit's `.github/workflows/ci.yml`). Its `Cargo.lock`
   predates #235's `cookie` bump, so refresh it with `cargo check` (without `--locked`) first.
 
+### Fixed
+
+- **`id_effect_ai` MCP decoder:** an object key `"$serde_json::private::RawValue"` is now an
+  ordinary key. With serde_json's `raw_value` feature on in the build (id_effect_rpc turns it
+  on), `Value` treated it as serde_json's internal token, so a peer's object became its string's
+  contents and a decoded message could fail to decode from its own encoding (found by the
+  `mcp_jsonrpc_message` fuzz target).
+
 ## 0.13.0 — 2026-10-25 — Breadth
 
 The batteries a business application expects (ADR 0015, accepted 2026-10-21): ORM relations,

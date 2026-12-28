@@ -337,8 +337,82 @@ pub fn decode_message_with_limit(bytes: &[u8], max_bytes: usize) -> Result<Messa
   if bytes.len() > max_bytes {
     return Err(DecodeError::TooLarge { max: max_bytes });
   }
-  let value: Value = serde_json::from_slice(bytes).map_err(|e| DecodeError::Json(e.to_string()))?;
+  let mut de = serde_json::Deserializer::from_slice(bytes);
+  let value = serde::de::DeserializeSeed::deserialize(PlainValue, &mut de)
+    .and_then(|v| de.end().map(|()| v))
+    .map_err(|e| DecodeError::Json(e.to_string()))?;
   message_from_json(value)
+}
+
+/// Builds a [`Value`] from JSON text taking every object key literally.
+///
+/// `Value`'s own `Deserialize` treats the object key `"$serde_json::private::RawValue"` as
+/// serde_json's internal token when the `raw_value` feature is on anywhere in the build
+/// (id_effect_rpc turns it on): the object then
+/// becomes its string's contents, so a peer could send `params` that are not an object once
+/// re-encoded, or a message whose own encoding does not decode (found by the
+/// `mcp_jsonrpc_message` fuzz target).
+struct PlainValue;
+
+impl<'de> serde::de::DeserializeSeed<'de> for PlainValue {
+  type Value = Value;
+
+  fn deserialize<D: serde::Deserializer<'de>>(self, de: D) -> Result<Value, D::Error> {
+    de.deserialize_any(self)
+  }
+}
+
+impl<'de> serde::de::Visitor<'de> for PlainValue {
+  type Value = Value;
+
+  fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("a JSON value")
+  }
+
+  fn visit_bool<E>(self, b: bool) -> Result<Value, E> {
+    Ok(Value::Bool(b))
+  }
+
+  fn visit_i64<E>(self, n: i64) -> Result<Value, E> {
+    Ok(Value::from(n))
+  }
+
+  fn visit_u64<E>(self, n: u64) -> Result<Value, E> {
+    Ok(Value::from(n))
+  }
+
+  fn visit_f64<E>(self, n: f64) -> Result<Value, E> {
+    Ok(serde_json::Number::from_f64(n).map_or(Value::Null, Value::Number))
+  }
+
+  fn visit_str<E>(self, s: &str) -> Result<Value, E> {
+    Ok(Value::String(s.to_owned()))
+  }
+
+  fn visit_string<E>(self, s: String) -> Result<Value, E> {
+    Ok(Value::String(s))
+  }
+
+  fn visit_unit<E>(self) -> Result<Value, E> {
+    Ok(Value::Null)
+  }
+
+  fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+    let mut items = Vec::new();
+    while let Some(item) = seq.next_element_seed(PlainValue)? {
+      items.push(item);
+    }
+    Ok(Value::Array(items))
+  }
+
+  fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+    let mut obj = Map::new();
+    while let Some(key) = map.next_key::<String>()? {
+      let value = map.next_value_seed(PlainValue)?;
+      obj.insert(key, value);
+    }
+    Ok(Value::Object(obj))
+  }
 }
 
 /// Classifies a parsed JSON value as a message.
@@ -389,6 +463,34 @@ pub(crate) fn message_from_json(value: Value) -> Result<Message, DecodeError> {
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  /// serde_json's raw-value token is an ordinary key to a peer: the message keeps it, and its own
+  /// encoding decodes to the same message (the `mcp_jsonrpc_message` fuzz finding).
+  #[test]
+  fn the_raw_value_token_is_an_ordinary_key() {
+    let input = br#"{"jsonrpc":"2.0","id":1,"method":"m","params":{"a":{"$serde_json::private::RawValue":"3.8"}}}"#;
+    let msg = decode_message(input).unwrap();
+    let Message::Request(r) = &msg else {
+      panic!("{msg:?}")
+    };
+    assert_eq!(
+      r.params,
+      Some(json!({ "a": { "$serde_json::private::RawValue": "3.8" } }))
+    );
+    assert_eq!(decode_message(msg.to_text().as_bytes()).unwrap(), msg);
+    // As `params` itself, it stays an object.
+    let input =
+      br#"{"jsonrpc":"2.0","method":"m","params":{"$serde_json::private::RawValue":"[1]"}}"#;
+    let msg = decode_message(input).unwrap();
+    assert!(
+      matches!(&msg, Message::Notification(n) if n.params.as_ref().is_some_and(Value::is_object))
+    );
+    // Trailing text is still refused.
+    assert!(matches!(
+      decode_message(br#"{"jsonrpc":"2.0","method":"m"} x"#),
+      Err(DecodeError::Json(_))
+    ));
+  }
 
   #[test]
   fn requests_notifications_and_responses_round_trip() {
