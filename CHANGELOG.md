@@ -53,6 +53,27 @@
   plus its `recipe-leptos` job from that commit's `.github/workflows/ci.yml`). Its `Cargo.lock`
   predates #235's `cookie` bump, so refresh it with `cargo check` (without `--locked`) first.
 
+## 0.14.0
+
+### Features
+
+- feat(graph): incremental watch, the Graph RPC service and scoped spaces (E13.7) (#283) (7631b88)
+- feat(graph): id_effect_graph core, the temporal statement graph (E13.7) (#282) (ac33002)
+
+### Fixes and other changes
+
+- chore(deps): bump the github-actions group with 10 updates (#286) (a124fc3)
+- chore: drop the unused .cursor submodule (#285) (69ed699)
+- docs(adr): ADR 0022 temporal statement graph, ADR 0010 Amendment 10 (Accepted) (#280) (0b91bdd)
+- fix(deps): lettre 0.11.26 and serde_json 1.0.157 for new RUSTSEC advisories (#281) (4866fb6)
+- docs(adr): accept ADR 0018, 0019, 0020 and ADR 0009 Amendment 2 (#187, #188, #192, #193, #197) (#242) (a62be06)
+- fix(ci): unblock main: RUSTSEC-2026-0620 is unreachable on stable (curve25519-dalek 4.1.3) (#243) (0b34242)
+- UI recipe: Dioxus SSR + hydration replaces the Leptos recipe (#237) (#239) (c381047)
+- docs(adr): ADR 0020 capability manifests from R and a checked flat system description (Proposed) (#231) (95c62a2)
+- docs(adr): ADR 0018/0019 — hardware is hardware, declarative placement, revisable crash-only (#236) (c5dabeb)
+- docs(adr): ADR 0018 heterogeneous mesh, ADR 0019 channel capabilities, ADR 0009 Amendment 2 (Proposed) (#233) (f6de81c)
+- fix(ci): unblock main: bump advisory-flagged deps, record the rest, dylint 6.4 (#235) (00bf7d9)
+
 ## 0.13.0 — 2026-10-25 — Breadth
 
 The batteries a business application expects (ADR 0015, accepted 2026-10-21): ORM relations,
