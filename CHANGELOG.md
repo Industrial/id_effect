@@ -68,6 +68,16 @@
   plus its `recipe-leptos` job from that commit's `.github/workflows/ci.yml`). Its `Cargo.lock`
   predates #235's `cookie` bump, so refresh it with `cargo check` (without `--locked`) first.
 
+## 0.15.0
+
+### Features
+
+- feat: from_result, Schedule::transient, Effect::repeat_catching; id_effect_cli main_code, on_executor, Failed (#292) (d0a418e)
+
+### Fixes and other changes
+
+- chore(moon): share the task cache between worktrees (casOutputsCache + sharedWorktreeCache) (#291) (0b1a029)
+
 ## 0.14.0
 
 ### Features
