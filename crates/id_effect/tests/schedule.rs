@@ -454,3 +454,124 @@ fn from_fn_sees_the_input() {
   let (state, _, _) = step.into_parts();
   assert!(s.step(Instant::now(), &"x", state).is_done());
 }
+
+// ── presets: transient, repeat_catching ─────────────────────────────────────────────
+
+#[test]
+fn transient_is_jittered_exponential_with_n_retries() {
+  let s = Schedule::<(Duration, u64), ()>::transient(ms(100), 3);
+  let got = steps(&s, 5);
+  for (k, ((base, n), d)) in got[..3].iter().enumerate() {
+    let nominal = ms(100 * (1 << k));
+    assert_eq!(
+      (*base, *n),
+      (nominal, k as u64),
+      "output is (delay before jitter, count)"
+    );
+    let d = d.expect("a retry is left");
+    assert!(
+      (nominal.mul_f64(0.8)..=nominal.mul_f64(1.2)).contains(&d),
+      "retry {k}: {d:?} outside 0.8..1.2 × {nominal:?}"
+    );
+  }
+  assert_eq!(got[3].1, None, "three retries, then done");
+  assert_eq!(got[4].1, None);
+}
+
+#[test]
+fn transient_retry_makes_one_plus_n_attempts_within_the_jitter_bounds() {
+  let n = counter();
+  let (exit, took) = run_virtual(Effect::retry(
+    flaky(&n, usize::MAX),
+    Schedule::transient(ms(10), 2),
+  ));
+  assert!(matches!(exit, Exit::Failure(Cause::Fail(ref e)) if e == "boom 2"));
+  assert_eq!(n.load(Ordering::SeqCst), 3, "1 attempt + 2 retries");
+  // 10 ms + 20 ms nominal, each scaled by [0.8, 1.2].
+  assert!((ms(24)..=ms(36)).contains(&took), "{took:?}");
+}
+
+#[test]
+fn transient_narrowed_with_while_input_does_not_retry_other_errors() {
+  let n = counter();
+  let m = Arc::clone(&n);
+  let eff: Effect<(), String> = Effect::retry(
+    move || {
+      m.fetch_add(1, Ordering::SeqCst);
+      fail("fatal".to_string())
+    },
+    Schedule::transient(ms(10), 3).while_input(|e: &String| e.starts_with("transient")),
+  );
+  let (exit, took) = run_virtual(eff);
+  assert!(matches!(exit, Exit::Failure(Cause::Fail(ref e)) if e == "fatal"));
+  assert_eq!((n.load(Ordering::SeqCst), took), (1, Duration::ZERO));
+}
+
+/// A daemon pass that fails on the runs `fail_on` names, counting runs in `n`.
+fn pass(
+  n: &Arc<AtomicUsize>,
+  fail_on: &'static [usize],
+) -> impl Fn() -> Effect<usize, String> + Send + Sync + use<> {
+  let n = Arc::clone(n);
+  move || {
+    let i = n.fetch_add(1, Ordering::SeqCst);
+    if fail_on.contains(&i) {
+      fail(format!("pass {i}"))
+    } else {
+      succeed(i)
+    }
+  }
+}
+
+#[test]
+fn repeat_catching_runs_now_then_every_interval_through_failures() {
+  let (n, seen) = (counter(), Arc::new(std::sync::Mutex::new(Vec::new())));
+  let log = Arc::clone(&seen);
+  let eff: Effect<(u64, u64), std::convert::Infallible> = Effect::repeat_catching(
+    pass(&n, &[0, 2]),
+    Schedule::spaced(ms(60)).intersect(Schedule::recurs(3)),
+    move |e| {
+      log.lock().unwrap().push(e);
+      succeed(())
+    },
+  );
+  let (exit, took) = run_virtual(eff);
+  assert!(matches!(exit, Exit::Success((_, 3))));
+  assert_eq!(n.load(Ordering::SeqCst), 4, "a run now and three more");
+  assert_eq!(took, ms(180), "the first run does not wait");
+  assert_eq!(*seen.lock().unwrap(), vec!["pass 0", "pass 2"]);
+}
+
+#[test]
+fn repeat_catching_does_not_call_the_factory_before_it_runs() {
+  let n = counter();
+  let eff: Effect<u64, ()> =
+    Effect::repeat_catching(pass(&n, &[]), Schedule::recurs(0), |_| succeed(()));
+  assert_eq!(n.load(Ordering::SeqCst), 0);
+  assert!(matches!(eff.block_on(), Exit::Success(0)));
+  assert_eq!(n.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn repeat_catching_stops_on_a_defect_or_a_failing_handler() {
+  let n = counter();
+  let m = Arc::clone(&n);
+  let defect: Effect<u64, ()> = Effect::repeat_catching(
+    move || -> Effect<(), String> {
+      m.fetch_add(1, Ordering::SeqCst);
+      die("bug")
+    },
+    Schedule::spaced(ms(1)),
+    |_| succeed(()),
+  );
+  let (exit, _) = run_virtual(defect);
+  assert!(matches!(exit, Exit::Failure(Cause::Die(_))));
+  assert_eq!(n.load(Ordering::SeqCst), 1);
+
+  let k = counter();
+  let handler_fails: Effect<u64, &str> =
+    Effect::repeat_catching(pass(&k, &[1]), Schedule::spaced(ms(1)), |_| fail("stop"));
+  let (exit, took) = run_virtual(handler_fails);
+  assert!(matches!(exit, Exit::Failure(Cause::Fail("stop"))));
+  assert_eq!((k.load(Ordering::SeqCst), took), (2, ms(1)));
+}

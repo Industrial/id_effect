@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use id_effect::{
   BoxFuture, Ctx, Effect, Executor, ExitKind, FiberContext, HCons, HNil, LocalBoxFuture, NotLocal,
-  die, fail, from_async, sleep, succeed, suspend, sync, yield_fiber,
+  die, fail, from_async, from_result, sleep, succeed, suspend, sync, yield_fiber,
 };
 use id_effect::{Cause, Exit};
 
@@ -120,6 +120,17 @@ fn sync_and_suspend_are_lazy() {
   assert_eq!(get(&c), 0);
   assert_eq!(run(a.zip(b)), Exit::succeed((7, 8)));
   assert_eq!(get(&c), 2);
+}
+
+#[test]
+fn from_result_is_succeed_or_a_typed_fail() {
+  let ok: Effect<u8, &str> = from_result(Ok(3));
+  assert_eq!(run(ok), Exit::succeed(3));
+  let err: Effect<u8, &str> = from_result(Err("no"));
+  assert_eq!(run(err), Exit::fail("no"));
+  // A typed failure: recoverable with `catch`, unlike a defect.
+  let caught: Effect<u8, &str> = from_result(Err("no")).catch(|_| succeed(9));
+  assert_eq!(run(caught), Exit::succeed(9));
 }
 
 // ── AC4: stack safety ──────────────────────────────────────────────────────────────────────
@@ -324,13 +335,17 @@ fn a_panic_in_a_sync_step_is_die_after_the_finalizer_ran() {
   for before in [0, 3, 10, 1_000] {
     let fin = counter();
     match run(program(&fin, before)) {
-      Exit::Failure(Cause::Die(d)) => assert_eq!(d.with_payload(|s: &&str| *s), Some("sync boom")),
+      Exit::Failure(Cause::Die(d)) => {
+        assert_eq!(d.with_payload(|s: &&str| *s), Some("sync boom"))
+      }
       other => panic!("expected Die, got {other:?}"),
     }
     assert_eq!(get(&fin), 1, "finalizer ran (run_on, {before} binds)");
     let fin = counter();
     match program(&fin, before).block_on() {
-      Exit::Failure(Cause::Die(d)) => assert_eq!(d.with_payload(|s: &&str| *s), Some("sync boom")),
+      Exit::Failure(Cause::Die(d)) => {
+        assert_eq!(d.with_payload(|s: &&str| *s), Some("sync boom"))
+      }
       other => panic!("expected Die, got {other:?}"),
     }
     assert_eq!(get(&fin), 1, "finalizer ran (block_on, {before} binds)");

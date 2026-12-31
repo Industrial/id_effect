@@ -44,6 +44,13 @@
 //! [`examples/cli-minimal`](https://github.com/Industrial/id_effect/tree/main/examples/cli-minimal)
 //! is the starter template for new CLIs.
 //!
+//! ## The whole `main`
+//!
+//! [`main_code`] is the shape most effect CLIs share: parse the arguments into an
+//! [`Invocation`] (`Help` prints the usage and exits `0`, a parse error prints it and exits
+//! [`USAGE_EXIT`]), then run the program [`on_executor`] under [`run_main`]. [`Failed`] makes a
+//! typed failure print as its message (`error: tool: it broke`) rather than as `Debug`.
+//!
 //! [`clap`]: https://docs.rs/clap
 
 #![forbid(unsafe_code)]
@@ -52,9 +59,11 @@
 #[cfg(feature = "completions")]
 pub mod completions;
 mod exit_code;
+mod program;
 mod run;
 
 pub use exit_code::{
   cause_max_exit_byte, exit_code_for_cause, exit_code_for_exit, exit_code_for_result,
 };
+pub use program::{Failed, Invocation, USAGE_EXIT, main_code, main_code_with, on_executor};
 pub use run::{RunMainConfig, run_main};

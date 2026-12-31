@@ -1,5 +1,5 @@
-//! Effect constructors: `succeed`/`fail`/`die`/`sync`/`suspend`/`from_async`/`from_ctx`/`sleep`/
-//! `yield_fiber`.
+//! Effect constructors: `succeed`/`fail`/`from_result`/`die`/`sync`/`suspend`/`from_async`/
+//! `from_ctx`/`sleep`/`yield_fiber`.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,6 +21,30 @@ pub fn succeed<A, E, R>(a: A) -> Effect<A, E, R> {
 /// A ready typed failure (no allocation).
 pub fn fail<A, E, R>(e: E) -> Effect<A, E, R> {
   Effect::pure(Err(Cause::Fail(e)))
+}
+
+/// A ready effect for a computed [`Result`]: `Ok(a)` is [`succeed`]`(a)`, `Err(e)` is
+/// [`fail`]`(e)` (a typed failure, never a defect). No allocation.
+///
+/// The lift for pure, fallible code at the edge of an effect chain (a parser, a validator):
+///
+/// ```
+/// use id_effect::{Effect, Exit, from_result};
+///
+/// fn port(s: &str) -> Result<u16, String> {
+///   s.parse().map_err(|e| format!("{s}: {e}"))
+/// }
+///
+/// let ok: Effect<u16, String> = from_result(port("8080"));
+/// assert_eq!(ok.block_on(), Exit::succeed(8080));
+/// let bad: Effect<u16, String> = from_result(port("x"));
+/// assert!(matches!(bad.block_on(), Exit::Failure(id_effect::Cause::Fail(_))));
+/// ```
+///
+/// The result is computed before the effect is built; to defer the computation until the
+/// effect runs, wrap it: `suspend(move || from_result(parse(&s)))`.
+pub fn from_result<A, E, R>(r: Result<A, E>) -> Effect<A, E, R> {
+  Effect::pure(r.map_err(Cause::Fail))
 }
 
 /// A defect: the effect dies with `defect` (a [`Defect`], `String` or `&str` message).
