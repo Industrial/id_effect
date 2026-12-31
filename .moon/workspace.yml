@@ -40,3 +40,11 @@ projects:
 vcs:
   defaultBranch: main
   provider: github
+# Share task outputs between all worktrees of this repo on this machine: a worktree whose
+# inputs match a run already cached in another checkout (the main one, a sibling worktree)
+# hydrates from it instead of re-running. Without this every new worktree starts cold and
+# re-runs every task. moon >= 2.5; the setting loses its unstable_ prefix in 2.7.
+experiments:
+  casOutputsCache: true
+cache:
+  unstable_sharedWorktreeCache: true
