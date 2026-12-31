@@ -13,10 +13,10 @@
   # Moon from GitHub releases (x86_64-linux). See https://moonrepo.dev/docs/install
   moon = pkgs.stdenv.mkDerivation {
     pname = "moon-cli";
-    version = "2.1.3";
+    version = "2.6.2";
     src = pkgs.fetchurl {
-      url = "https://github.com/moonrepo/moon/releases/download/v2.1.3/moon_cli-x86_64-unknown-linux-gnu.tar.xz";
-      sha256 = "0ir2qh8rifgcmfyb4xyndf9b1yjbn1fzr1gblnj5bnmar99rs60r";
+      url = "https://github.com/moonrepo/moon/releases/download/v2.6.2/moon_cli-x86_64-unknown-linux-gnu.tar.xz";
+      sha256 = "021s9zw61jwcmvcafa6zxdyx9cx498p4ds6wkp04x2g0m7190d8h";
     };
     nativeBuildInputs = [pkgs.autoPatchelfHook];
     buildInputs = [pkgs.stdenv.cc.cc.lib];
