@@ -4,6 +4,21 @@
 
 ### Added
 
+- **Upstream helpers that services hand-copied** (additive; the target of the fleet lockstep
+  bump). `id_effect::from_result(r)`: a ready `succeed` / typed `fail` for a computed `Result`
+  (no allocation). `Schedule::transient(base, retries)`: jittered exponential backoff,
+  exactly `exponential(base).intersect(recurs(retries)).jittered()`, output
+  `(Duration, u64)`; narrow it with `while_input`. `Effect::repeat_catching(make, schedule,
+  on_failure)`: the daemon loop — a run now, then again as the schedule allows; a run's typed
+  failure goes to `on_failure` and the loop goes on (defects and interrupts still end it).
+  `id_effect_cli`: `main_code(parse, program, usage)` / `main_code_with(args, .., config)`
+  (`Invocation::{Run, Help}`; help prints the usage and exits `0`, a parse error prints it on
+  stderr and exits `USAGE_EXIT` = `2`, as clap does; the program runs `on_executor` under
+  `run_main`), `on_executor(eff)` (the program as a child fiber on the runtime's executor,
+  inside its tokio context; structured, so Ctrl-C still runs its finalizers) and `Failed`
+  (a failure whose `Debug` and `Display` are its message; `Failed::prefixed("tool")` for
+  `map_err`). No clock capability is added: `TestExecutor` already gives virtual time and
+  `WallClock` civil time on the executor clock.
 - **`id_effect_graph`, the temporal statement graph** (ADR 0022, ADR 0010 Amendment 10, epic
   E13.7 core; tier `platform`). Every edge is a statement with an id (statements about
   statements); immutable transactions with valid time and an HLC record time; single-writer
