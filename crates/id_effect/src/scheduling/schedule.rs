@@ -439,6 +439,39 @@ impl<In: 'static> Schedule<Duration, In> {
   }
 }
 
+impl<In: 'static> Schedule<(Duration, u64), In> {
+  /// The preset for transient failures (the network, a rate-limited API): `retries` more
+  /// attempts after the first, with jittered exponential backoff — about `base`, `2 * base`,
+  /// `4 * base`, .. apart, each delay scaled by a random factor in `[0.8, 1.2]`. Outputs
+  /// `(delay before jitter, recurrence count)`.
+  ///
+  /// It is exactly
+  /// `Schedule::exponential(base).intersect(Schedule::recurs(retries)).jittered()`. Narrow it to
+  /// the errors worth retrying with [`while_input`](Schedule::while_input); for a reproducible
+  /// sequence (a test asserting exact virtual time) build that expression with
+  /// [`jittered_with`](Schedule::jittered_with) and a [`JitterSource::seeded`] instead.
+  ///
+  /// ```
+  /// use std::time::Duration;
+  ///
+  /// use id_effect::{Effect, Exit, Schedule, fail, succeed};
+  ///
+  /// #[derive(Debug, PartialEq, Eq, Hash)]
+  /// enum FetchError { Transient, Fatal }
+  ///
+  /// // Three more attempts, about 1 s, 2 s and 4 s later; a `Fatal` error is not retried.
+  /// let schedule = Schedule::transient(Duration::from_secs(1), 3)
+  ///   .while_input(|e: &FetchError| *e == FetchError::Transient);
+  /// let eff: Effect<u8, FetchError> = Effect::retry(|| fail(FetchError::Fatal), schedule);
+  /// assert_eq!(eff.block_on(), Exit::fail(FetchError::Fatal));
+  /// ```
+  pub fn transient(base: Duration, retries: u64) -> Self {
+    Schedule::exponential(base)
+      .intersect(Schedule::recurs(retries))
+      .jittered()
+  }
+}
+
 /// `d * factor`, saturating: not positive gives zero, unrepresentable gives `Duration::MAX`.
 fn scale(d: Duration, factor: f64) -> Duration {
   if factor.is_nan() || factor <= 0.0 {
@@ -638,6 +671,63 @@ where
     schedule: Schedule<Out, A>,
   ) -> Effect<Out, E, R> {
     Self::repeat_or_else(make, schedule, |e, _| fail(e))
+  }
+
+  /// The daemon loop: runs `make()` now and again as `schedule` allows, whether each run
+  /// succeeds or fails. A run's typed failure goes to `on_failure` (log it, count it) and the
+  /// loop goes on; the run's value is dropped. Succeeds with the schedule's last output once
+  /// it is done, so with `Schedule::spaced(interval)` it runs until it is interrupted.
+  ///
+  /// Only typed failures are caught: a defect or an interrupt (Ctrl-C under
+  /// `id_effect_cli::run_main`) still ends the loop, and so does a failure or defect of
+  /// `on_failure` itself. Delays sleep on the executor clock, so a test drives the loop in
+  /// virtual time with a bounded schedule (`spaced(d).intersect(recurs(n))`).
+  ///
+  /// To wait before the first run, sequence it: `sleep(d).then(Effect::repeat_catching(..))`.
+  ///
+  /// ```
+  /// use std::sync::Arc;
+  /// use std::sync::atomic::{AtomicU32, Ordering};
+  /// use std::time::Duration;
+  ///
+  /// use id_effect::{Effect, Exit, Never, Schedule, fail, succeed};
+  ///
+  /// let (runs, failures) = (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+  /// let (r, f) = (Arc::clone(&runs), Arc::clone(&failures));
+  /// // Every other pass fails; the loop keeps going (three passes here, every 60 s for real).
+  /// let pass = move || -> Effect<(), String> {
+  ///   let n = r.fetch_add(1, Ordering::SeqCst);
+  ///   if n % 2 == 0 { fail(format!("pass {n} failed")) } else { succeed(()) }
+  /// };
+  /// let daemon: Effect<(u64, u64), Never> = Effect::repeat_catching(
+  ///   pass,
+  ///   Schedule::spaced(Duration::ZERO).intersect(Schedule::recurs(2)),
+  ///   move |e| {
+  ///     eprintln!("daemon: {e}");
+  ///     f.fetch_add(1, Ordering::SeqCst);
+  ///     succeed(())
+  ///   },
+  /// );
+  /// assert!(matches!(daemon.block_on(), Exit::Success(_)));
+  /// assert_eq!((runs.load(Ordering::SeqCst), failures.load(Ordering::SeqCst)), (3, 2));
+  /// ```
+  pub fn repeat_catching<Out, E2>(
+    make: impl Fn() -> Self + Send + Sync + 'static,
+    schedule: Schedule<Out, ()>,
+    on_failure: impl Fn(E) -> Effect<(), E2, R> + Send + Sync + 'static,
+  ) -> Effect<Out, E2, R>
+  where
+    Out: Send + 'static,
+    E2: Send + 'static,
+  {
+    let on_failure = Arc::new(on_failure);
+    Effect::<(), E2, R>::repeat(
+      move || {
+        let on_failure = Arc::clone(&on_failure);
+        make().map(|_| ()).catch(move |e| on_failure(e))
+      },
+      schedule,
+    )
   }
 
   /// [`repeat`](Self::repeat), recovering from a failure with `or_else(error, schedule's last
