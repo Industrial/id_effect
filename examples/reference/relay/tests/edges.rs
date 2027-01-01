@@ -176,15 +176,24 @@ async fn relay_refuses_a_taken_port() {
   let config = node_config(0, &no_db(), &certificate, mesh_pki(1).remove(0), &options);
   let refused = RelayNode::start(config).await.expect_err("TCP taken");
   assert!(refused.0.starts_with("tcp"), "{refused}");
-  // UDP taken.
-  let udp = std::net::UdpSocket::bind((common::HOST, 0)).unwrap();
-  let options = Options {
-    nodes: 1,
-    port: udp.local_addr().unwrap().port(),
-    ..Options::default()
+  // UDP taken. The UDP port's TCP twin can be taken by another process between the
+  // bind and the start (the node then fails on TCP first), so retry on a fresh port.
+  let mut attempts = 0;
+  let (udp, refused) = loop {
+    let udp = std::net::UdpSocket::bind((common::HOST, 0)).unwrap();
+    let options = Options {
+      nodes: 1,
+      port: udp.local_addr().unwrap().port(),
+      ..Options::default()
+    };
+    let config = node_config(0, &no_db(), &certificate, mesh_pki(1).remove(0), &options);
+    let refused = RelayNode::start(config).await.expect_err("UDP taken");
+    attempts += 1;
+    if refused.0.starts_with("tcp") && attempts < 10 {
+      continue;
+    }
+    break (udp, refused);
   };
-  let config = node_config(0, &no_db(), &certificate, mesh_pki(1).remove(0), &options);
-  let refused = RelayNode::start(config).await.expect_err("UDP taken");
   assert!(refused.0.starts_with("quic"), "{refused}");
   assert!(refused.to_string().starts_with("relay: quic"));
   // The mesh's UDP port taken: the host it had started stops, the node does not start.
