@@ -21,7 +21,7 @@ path = "src/main.rs"
 
 [dependencies]
 # The graph comes through the kit (`graph`), like every battery of the other reference apps.
-id_effect_kit = { path = "../../../crates/id_effect_kit", version = "0.14.0", features = [
+id_effect_kit = { path = "../../../crates/id_effect_kit", version = "0.15.0", features = [
   "graph",
 ] }
 
